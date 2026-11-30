@@ -1,6 +1,8 @@
 package ru.ardcode.boostytv.navigation
 
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
@@ -36,10 +38,27 @@ class BlogFiltersTest {
         }
         val model = BlogViewModel(repository)
         compose.setContent { BoostyTvTheme { BlogScreen("author", {}, {}, model) } }
-        compose.onNodeWithText("Теги").performSemanticsAction(SemanticsActions.RequestFocus)
+        device.pressDPadRight()
+        compose.waitForIdle()
+        compose.onNodeWithText("Все теги").performSemanticsAction(SemanticsActions.RequestFocus)
         device.pressDPadCenter()
         compose.waitForIdle()
-        device.wait(Until.findObject(By.text("Обзоры")), 5000).click()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Обзоры").fetchSemanticsNodes().isNotEmpty()
+        }
+        device.pressDPadDown()
+        device.pressDPadCenter()
+        compose.waitUntil(5000) { model.filters.value.tag?.id == 17L }
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Все теги").fetchSemanticsNodes().isEmpty()
+        }
+        device.pressDPadCenter()
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Все теги").fetchSemanticsNodes().isNotEmpty()
+        }
+        device.pressBack()
+        compose.waitForIdle()
+        assertEquals(17L, model.filters.value.tag?.id)
         compose.onNodeWithText("Поиск").performSemanticsAction(SemanticsActions.RequestFocus)
         device.pressDPadCenter()
         compose.waitForIdle()
@@ -49,9 +68,15 @@ class BlogFiltersTest {
         device.wait(Until.findObject(By.res("android", "button1")), 5000).click()
         compose.waitUntil(5000) { model.filters.value.query == "архив" }
         assertEquals(17L, model.filters.value.tag?.id)
-        compose.onNodeWithText("Сбросить").performSemanticsAction(SemanticsActions.RequestFocus)
-        device.pressDPadCenter()
+        device.wait(Until.gone(By.clazz("android.widget.EditText")), 5000)
+        device.pressDPadRight() // Leave touch mode after UI Automator tapped the native dialog button.
         compose.waitForIdle()
+        compose.onNodeWithText("Сбросить").apply {
+            performSemanticsAction(SemanticsActions.RequestFocus)
+            assertIsFocused()
+        }
+        device.pressDPadCenter()
+        compose.waitUntil(5000) { model.filters.value.query.isEmpty() }
         compose.runOnIdle {
             assertEquals("", model.filters.value.query)
             assertEquals(null, model.filters.value.tag)
