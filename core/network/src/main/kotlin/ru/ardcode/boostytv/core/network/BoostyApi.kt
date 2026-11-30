@@ -1,5 +1,6 @@
 package ru.ardcode.boostytv.core.network
 
+import ru.ardcode.boostytv.core.network.dto.BlogTagDto
 import ru.ardcode.boostytv.core.network.dto.BlogDto
 import ru.ardcode.boostytv.core.network.dto.PagedResponse
 import ru.ardcode.boostytv.core.network.dto.PostDto
@@ -36,7 +37,11 @@ interface BoostyApi {
         @Query("offset") offset: String? = null,
         @Query("comments_limit") commentsLimit: Int = 0,
         @Query("reply_limit") replyLimit: Int = 0,
+        @Query("tags_ids") tagId: Long? = null,
     ): PagedResponse<PostDto>
+
+    @GET("v1/blog/{blog}/post/tag/")
+    suspend fun getBlogTags(@Path("blog") blog: String): PagedResponse<BlogTagDto>
 
     /** VERIFIED. */
     @GET("v1/blog/{blog}/post/{postId}")

@@ -21,6 +21,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.session.MediaSession
+import ru.ardcode.boostytv.core.model.VideoSource
 import ru.ardcode.boostytv.core.ui.component.EmptyState
 import ru.ardcode.boostytv.core.ui.component.ErrorState
 import ru.ardcode.boostytv.core.ui.component.LoadingState
@@ -65,10 +68,11 @@ fun PlayerScreen(
 
 @Composable
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun VideoSurface(
+internal fun VideoSurface(
     state: PlayerUiState.Ready,
     onProgress: (Long, Long) -> Unit,
     onEnded: () -> Unit,
+    mediaSourceFactory: (VideoSource) -> MediaSource = { buildMediaSource(it) },
 ) {
     val context = LocalContext.current
 
@@ -82,8 +86,9 @@ private fun VideoSurface(
     // Index into state.candidates. On a fatal error the controller steps to the
     // next candidate -- a different rendition, or the same one on the failover
     // host -- because ExoPlayer's own retry only ever re-tries the same URL.
-    val fallback = remember(player) { FallbackController(player, state.candidates) }
+    val fallback = remember(player) { FallbackController(player, state.candidates, mediaSourceFactory) }
     val quality = remember(player) { VideoQualityController(player, fallback, state.candidates) }
+    var keepScreenOn by remember(player) { mutableStateOf(false) }
     var playbackError by remember(player) { mutableStateOf<String?>(null) }
     var playbackEnded by remember(player) { mutableStateOf(false) }
     // Keep callbacks bound to this player's video, including its final checkpoint
@@ -93,6 +98,11 @@ private fun VideoSurface(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                keepScreenOn = player.playWhenReady && (player.playbackState == Player.STATE_READY ||
+                    player.playbackState == Player.STATE_BUFFERING)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (!fallback.advance(error)) {
                     playbackError = error.localizedMessage ?: "Не удалось воспроизвести видео."
@@ -120,19 +130,28 @@ private fun VideoSurface(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(player, lifecycleOwner) {
         var resumeOnStart = player.playWhenReady
+        var session: MediaSession? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
+                    session?.release()
+                    session = null
                     resumeOnStart = player.playWhenReady
                     player.pause()
                     progressForPlayer(player.currentPosition, player.duration.coerceAtLeast(0))
                 }
-                Lifecycle.Event.ON_START -> if (resumeOnStart) player.play()
+                Lifecycle.Event.ON_START -> {
+                    session = MediaSession.Builder(context, player).build()
+                    if (resumeOnStart) player.play()
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            session?.release()
+        }
     }
 
     // Periodic checkpoint so a hard power-off still leaves a usable resume
@@ -169,6 +188,7 @@ private fun VideoSurface(
             },
             onRelease = { it.player = null },
             update = {
+                it.keepScreenOn = keepScreenOn
                 it.player = player
                 it.controllerShowTimeoutMs = if (playbackEnded) 0 else 4_000
                 if (playbackEnded) it.showController()

@@ -1,5 +1,6 @@
 package ru.ardcode.boostytv.core.domain.usecase
 
+import ru.ardcode.boostytv.core.domain.repository.BlogTag
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.domain.repository.FeedRepository
 import ru.ardcode.boostytv.core.model.Blog
@@ -28,7 +29,8 @@ class GetHomeFeedTest {
             override suspend fun recentPosts(blogUrl: String, limit: Int) = fetch(blogUrl)
             override suspend fun blog(blogUrl: String): Blog = error("unused")
             override suspend fun post(blogUrl: String, postId: String): Post = error("unused")
-            override suspend fun postsPage(blogUrl: String, cursor: String?): Page<Post> = error("unused")
+            override suspend fun tags(blogUrl: String): List<BlogTag> = emptyList()
+            override suspend fun postsPage(blogUrl: String, cursor: String?, query: String, tagId: Long?): Page<Post> = error("unused")
         }
         return GetHomeFeed(feeds, blogs)
     }

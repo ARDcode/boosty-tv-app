@@ -37,23 +37,11 @@ fun BlogScreen(
 
     val blog by viewModel.blog.collectAsStateWithLifecycle()
     val headerError by viewModel.error.collectAsStateWithLifecycle()
+    val filters by viewModel.filters.collectAsStateWithLifecycle()
     val posts = viewModel.posts.collectAsLazyPagingItems()
     val gridState = rememberLazyGridState()
 
     val refreshState = posts.loadState.refresh
-
-    // Paging failures used to vanish: only the header request's error was ever
-    // shown, so a 401 or a dead connection on the post list left a blank grid
-    // and no explanation. Paging's own error state is checked first now, and
-    // retried through retry() rather than by re-running the whole load.
-    if (refreshState is LoadState.Error) {
-        ErrorState(
-            title = "Не удалось загрузить видео",
-            detail = refreshState.error.message,
-            onRetry = { posts.retry() },
-        )
-        return
-    }
 
     val message = headerError
     if (message != null && posts.itemCount == 0) {
@@ -88,14 +76,23 @@ fun BlogScreen(
             item(key = "videos_heading", span = { GridItemSpan(maxLineSpan) }) {
                 ScreenHeading("Видео автора")
             }
-            if (posts.itemCount == 0) {
+            item(key = "blog_filters_$blogUrl", span = { GridItemSpan(maxLineSpan) }) {
+                BlogFilterBar(filters, viewModel::filter) { viewModel.tags(blogUrl) }
+            }
+            if (refreshState is LoadState.Error) {
+                item(key = "blog_refresh_error", span = { GridItemSpan(maxLineSpan) }) {
+                    ErrorState(title = "Не удалось загрузить видео", detail = refreshState.error.message,
+                        onRetry = { posts.retry() }, modifier = Modifier.height(180.dp))
+                }
+            } else if (posts.itemCount == 0) {
                 item(key = "blog_empty", span = { GridItemSpan(maxLineSpan) }) {
                     if (refreshState is LoadState.Loading) {
                         LoadingState(modifier = Modifier.height(180.dp))
                     } else {
                         EmptyState(
-                            title = "Пока нет видео",
-                            detail = "Здесь появятся видеопубликации автора.",
+                            title = if (filters == BlogFilters()) "Пока нет видео" else "Видео не найдены",
+                            detail = if (filters == BlogFilters()) "Здесь появятся видеопубликации автора."
+                                else "Измените запрос или выберите другой тег.",
                             modifier = Modifier.height(180.dp),
                         )
                     }

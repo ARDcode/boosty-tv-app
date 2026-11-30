@@ -4,6 +4,12 @@ import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.descendants
+import androidx.media3.exoplayer.source.SilenceMediaSource
+import ru.ardcode.boostytv.core.model.ContentBlock
+import ru.ardcode.boostytv.core.model.VideoSource
+import android.view.ViewGroup
 import android.view.View
 import android.widget.Button
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +86,45 @@ class PlayerControlsTest {
         device.pressBack()
         compose.waitUntil(timeoutMillis = 2_000) { dismissed }
         compose.runOnIdle { assertTrue("Back after auto-hide closes immediately", dismissed) }
+    }
+
+    @Test fun playingAfterAutoHideKeepsScreenAwakeAndAcceptsRemoteKeys() {
+        val source = VideoSource(VideoSource.Kind.Progressive, "test", 1, "high")
+        val video = ContentBlock.Video("v", null, "Test", 600, null, null, null, null, null, listOf(source), true)
+        val ready = PlayerUiState.Ready("p", "v", "Test", video, listOf(source), 0)
+        lateinit var root: ViewGroup
+        compose.setContent {
+            Dialog(onDismissRequest = { dismissed = true },
+                properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                root = LocalView.current.rootView as ViewGroup
+                VideoSurface(ready, { _, _ -> }, {}) { SilenceMediaSource(600_000_000L) }
+            }
+        }
+        compose.waitUntil(15_000) {
+            compose.runOnIdle {
+                root.descendants.filterIsInstance<TvPlayerView>().firstOrNull()?.let {
+                    view = it
+                    it.player?.isPlaying == true && !it.isControllerFullyVisible && it.keepScreenOn
+                } == true
+            }
+        }
+        // Allow a device run to exercise its real inactivity timeout before any remote input.
+        val idleMs = InstrumentationRegistry.getArguments().getString("playbackIdleMs")?.toLong() ?: 0L
+        SystemClock.sleep(idleMs)
+        assertTrue("Display stays on during playback", device.isScreenOn)
+        compose.runOnIdle {
+            assertTrue(view.player!!.isPlaying)
+            assertTrue(view.player!!.currentPosition >= idleMs)
+        }
+        device.pressDPadCenter()
+        compose.waitUntil(3_000) { compose.runOnIdle { view.isControllerFullyVisible } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        compose.waitUntil(3_000) { compose.runOnIdle { !view.player!!.playWhenReady && !view.keepScreenOn } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        compose.waitUntil(3_000) { compose.runOnIdle { view.player!!.currentPosition >= 30_000 } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        compose.waitUntil(3_000) { compose.runOnIdle { view.player!!.isPlaying && view.keepScreenOn } }
+        assertFalse(dismissed)
     }
 
     @Test fun seekAmountsAreCentredInsideTheirArrowIcons() {

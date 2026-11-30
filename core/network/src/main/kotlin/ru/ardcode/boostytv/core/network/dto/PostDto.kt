@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 @Serializable
+data class BlogTagDto(val id: Long, val title: String)
+
+@Serializable
 data class PostDto(
     val id: String = "",
     @SerialName("intId") val intId: Long = 0,

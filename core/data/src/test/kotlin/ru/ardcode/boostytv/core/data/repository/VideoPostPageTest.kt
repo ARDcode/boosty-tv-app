@@ -48,6 +48,15 @@ class VideoPostPageTest {
         assertTrue(result.isLast)
     }
 
+    @Test
+    fun `title search reaches older pages and ignores case`() = runBlocking {
+        val result = videoPostPage(null, "обзор") { cursor ->
+            if (cursor == null) Page(listOf(post("Новый выпуск", listOf(video))), "older", false)
+            else Page(listOf(post("Обзор", listOf(video)), post("Обзор в тексте")), null, true)
+        }
+        assertEquals(listOf("Обзор"), result.items.map { it.title })
+    }
+
     @Test(expected = IllegalStateException::class)
     fun `repeated cursor on a page containing videos is rejected`() = runBlocking {
         videoPostPage("same") { Page(listOf(post("video", listOf(video))), "same", false) }

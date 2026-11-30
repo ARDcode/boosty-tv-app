@@ -1,5 +1,6 @@
 package ru.ardcode.boostytv.core.data.repository
 
+import ru.ardcode.boostytv.core.domain.repository.BlogTag
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.Page
@@ -21,9 +22,13 @@ class DefaultBlogRepository @Inject constructor(
     override suspend fun post(blogUrl: String, postId: String): Post =
         api.getPost(blogUrl, postId).toDomain(json, fallbackBlogUrl = blogUrl)
 
-    override suspend fun postsPage(blogUrl: String, cursor: String?): Page<Post> =
-        videoPostPage(cursor) { next ->
-            api.getBlogPosts(blogUrl, offset = next).toPostPage(json, blogUrl)
+    override suspend fun tags(blogUrl: String): List<BlogTag> =
+        api.getBlogTags(blogUrl).data.filter { it.title.isNotBlank() }.map { BlogTag(it.id, it.title) }
+
+    override suspend fun postsPage(blogUrl: String, cursor: String?, query: String, tagId: Long?): Page<Post> =
+        videoPostPage(cursor, query) { next ->
+            val limit = if (query.isEmpty()) BoostyApi.DEFAULT_PAGE_SIZE else 100
+            api.getBlogPosts(blogUrl, limit = limit, offset = next, tagId = tagId).toPostPage(json, blogUrl)
         }
 
     override suspend fun recentPosts(blogUrl: String, limit: Int): List<Post> =

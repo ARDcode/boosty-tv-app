@@ -25,6 +25,7 @@ internal class TvPlayerView(context: Context) : PlayerView(context) {
         setControllerAnimationEnabled(false)
         setControllerVisibilityListener(ControllerVisibilityListener { visibility ->
             hideControlsOnBack.isEnabled = visibility == View.VISIBLE
+            if (visibility != View.VISIBLE && hasWindowFocus()) requestFocus()
         })
     }
 
@@ -44,6 +45,10 @@ internal class TvPlayerView(context: Context) : PlayerView(context) {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showController()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 hidingControlsOnBack = isControllerFullyVisible

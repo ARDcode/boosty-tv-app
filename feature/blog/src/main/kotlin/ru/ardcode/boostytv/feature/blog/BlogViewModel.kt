@@ -7,6 +7,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
 import dagger.hilt.android.lifecycle.HiltViewModel
+import ru.ardcode.boostytv.core.domain.repository.BlogTag
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.Post
@@ -18,11 +19,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class BlogFilters(val query: String = "", val tag: BlogTag? = null)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -35,6 +38,12 @@ class BlogViewModel @Inject constructor(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _filters = MutableStateFlow(BlogFilters())
+    val filters = _filters.asStateFlow()
+
+    fun filter(value: BlogFilters) { _filters.value = value }
+    suspend fun tags(blogUrl: String) = repository.tags(blogUrl)
 
     /** Drives the pager. Set by [load]; nothing is fetched until it is non-null. */
     private val target = MutableStateFlow<String?>(null)
@@ -60,18 +69,21 @@ class BlogViewModel @Inject constructor(
      */
     val posts: Flow<PagingData<Post>> = target
         .filterNotNull()
-        .distinctUntilChanged()
-        .flatMapLatest { blogUrl ->
+        .combine(filters) { url, filters -> url to filters }
+        .flatMapLatest { (blogUrl, filters) ->
             Pager(
                 config = PagingConfig(pageSize = 20, prefetchDistance = 10, enablePlaceholders = false),
-                pagingSourceFactory = { CursorPagingSource { repository.postsPage(blogUrl, it) } },
+                pagingSourceFactory = { CursorPagingSource { repository.postsPage(blogUrl, it, filters.query, filters.tag?.id) } },
             ).flow
         }
         .cachedIn(viewModelScope)
 
     fun load(blogUrl: String) {
         if (target.value == blogUrl && (_blog.value != null || headerJob?.isActive == true)) return
-        if (target.value != blogUrl) _blog.value = null
+        if (target.value != blogUrl) {
+            _blog.value = null
+            _filters.value = BlogFilters()
+        }
         target.value = blogUrl
         loadHeader(blogUrl)
     }
