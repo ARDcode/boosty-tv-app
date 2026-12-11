@@ -9,7 +9,12 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import kotlin.coroutines.resume
 
-/** Prevent the TV WebView from immediately signing back into the old account. */
+/**
+ * Wipes Boosty's session from the app's WebView storage on sign-out.
+ *
+ * The app no longer signs in through a WebView, but version 0.05 did, and
+ * those installs still hold a signed-in boosty.to session on disk.
+ */
 class AndroidWebLoginSessionCleaner @Inject constructor() : WebLoginSessionCleaner {
     override suspend fun clear() = withContext(Dispatchers.Main) {
         WebStorage.getInstance().deleteAllData()

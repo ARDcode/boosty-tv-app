@@ -46,16 +46,15 @@ import ru.ardcode.boostytv.core.ui.component.ScreenBackdrop
 import ru.ardcode.boostytv.core.ui.theme.Overscan
 
 /**
- * Three sign-in methods, ordered by how many accounts they work for.
+ * Two remote-friendly sign-in methods, the same as on Apple TV.
  *
- * Signing in through Boosty's own page on the TV comes first: it works for
- * Google, YouTube and Twitch accounts and needs no second device. Phone
- * sign-in comes last because Boosty only sends codes to numbers already linked
- * to an account, and new accounts cannot link one.
+ * QR comes first: it works for Google accounts through the phone's own
+ * browser, and for any other account through the bookmark. Phone sign-in
+ * comes second because Boosty only sends codes to numbers already linked to
+ * an account, and new accounts cannot link one.
  */
 @Composable
 fun AuthLandingScreen(
-    onChooseWebLogin: () -> Unit,
     onChoosePhonePairing: () -> Unit,
     onChooseOnDevice: () -> Unit,
 ) {
@@ -88,27 +87,19 @@ fun AuthLandingScreen(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 AuthOption(
-                    title = "Через Google, YouTube или Twitch",
-                    subtitle = "Войдите прямо на ТВ — так же,\nкак на сайте Boosty.",
-                    action = "Войти на этом ТВ",
-                    icon = R.drawable.auth_tv,
-                    recommended = true,
-                    onClick = onChooseWebLogin,
-                    modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(firstOption),
-                )
-                AuthOption(
                     title = "С телефона или компьютера",
                     subtitle = "Войдите через Google на телефоне\nпо QR-коду — без закладок.",
                     action = "Показать QR-код",
                     icon = R.drawable.auth_phone,
+                    recommended = true,
                     onClick = onChoosePhonePairing,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(firstOption),
                 )
                 AuthOption(
                     title = "По номеру телефона",
                     subtitle = "Если номер привязан\nк вашему аккаунту Boosty.",
                     action = "Войти по номеру",
-                    icon = R.drawable.auth_phone,
+                    icon = R.drawable.auth_tv,
                     onClick = onChooseOnDevice,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
