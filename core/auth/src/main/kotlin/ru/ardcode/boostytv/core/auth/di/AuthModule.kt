@@ -16,6 +16,7 @@ import ru.ardcode.boostytv.core.domain.auth.pairing.PairingService
 import ru.ardcode.boostytv.core.domain.auth.SessionDecoder
 import ru.ardcode.boostytv.core.domain.auth.WebLoginSessionCleaner
 import ru.ardcode.boostytv.core.domain.auth.SessionManager
+import ru.ardcode.boostytv.core.domain.auth.SocialLogin
 import ru.ardcode.boostytv.core.domain.auth.TokenRefresher
 import ru.ardcode.boostytv.core.domain.auth.TokenStore
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +28,11 @@ import javax.inject.Singleton
 object AuthModule {
 
     @Provides
-    fun providePairingFactory(@ApplicationContext context: Context, json: Json): PairingService.Factory =
+    fun providePairingFactory(
+        @ApplicationContext context: Context,
+        json: Json,
+        socialLogin: SocialLogin,
+    ): PairingService.Factory =
         PairingService.Factory { scope ->
             PairingServer(
                 json = json,
@@ -35,6 +40,7 @@ object AuthModule {
                 lanAddress = LanAddress(context),
                 advertisedHost = BuildConfig.PAIRING_HOST.takeIf { it.isNotBlank() },
                 listenPort = BuildConfig.PAIRING_PORT,
+                socialLogin = socialLogin,
             )
         }
 

@@ -1,5 +1,8 @@
 package ru.ardcode.boostytv.core.auth.pairing
 
+import ru.ardcode.boostytv.core.domain.auth.BoostySocialOAuth
+import ru.ardcode.boostytv.core.domain.auth.SocialProvider
+
 /**
  * The page the TV serves to whatever device scanned the QR.
  *
@@ -18,7 +21,16 @@ package ru.ardcode.boostytv.core.auth.pairing
  */
 internal object PairingPage {
 
-    fun html(key: String): String = HTML
+    /**
+     * @param deviceId the TV's device id for Google, YouTube and Twitch
+     *   sign-in, or null when the TV cannot exchange codes. Then the page keeps
+     *   only the bookmark route.
+     */
+    fun html(key: String, deviceId: String? = null): String = HTML
+        .replace(SOCIAL_STATE_TOKEN, if (deviceId == null) "hidden" else "")
+        .replace(GOOGLE_TOKEN, socialUrl(SocialProvider.GOOGLE, deviceId))
+        .replace(YOUTUBE_TOKEN, socialUrl(SocialProvider.YOUTUBE, deviceId))
+        .replace(TWITCH_TOKEN, socialUrl(SocialProvider.TWITCH, deviceId))
         .replace(SUBMIT_TOKEN, PAIR_PREFIX + "/" + key)
         .replace(BOOKMARKLET_TOKEN, BOOKMARKLET)
         .replace("%%BROWSER_BOOKMARKLET%%", BROWSER_BOOKMARKLET)
@@ -35,6 +47,14 @@ internal object PairingPage {
      */
     private const val SUBMIT_TOKEN = "%%SUBMIT%%"
     private const val BOOKMARKLET_TOKEN = "%%BOOKMARKLET%%"
+    private const val SOCIAL_STATE_TOKEN = "%%SOCIAL_HIDDEN%%"
+    private const val GOOGLE_TOKEN = "%%GOOGLE_URL%%"
+    private const val YOUTUBE_TOKEN = "%%YOUTUBE_URL%%"
+    private const val TWITCH_TOKEN = "%%TWITCH_URL%%"
+
+    /** HTML-escaped for an attribute: the URL is full of `&`. */
+    private fun socialUrl(provider: SocialProvider, deviceId: String?): String =
+        if (deviceId == null) "#" else BoostySocialOAuth.authorizeUrl(provider, deviceId).replace("&", "&amp;")
 
     /**
      * Falls back to reading `auth`/`_clientId` from cookies when they are

@@ -80,7 +80,8 @@ fun QrPairingContent(url: String, onBack: (() -> Unit)? = null) {
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     ScreenHeading("Продолжите на своём устройстве",
-                        "Отсканируйте QR-код, войдите в Boosty в браузере и подтвердите подключение к ТВ.")
+                        "Отсканируйте QR-код и войдите через Google, YouTube или Twitch в браузере телефона. " +
+                            "Страница подскажет, какой адрес вставить, — закладка не нужна.")
                     Column(
                         Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))
                             .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(16.dp))

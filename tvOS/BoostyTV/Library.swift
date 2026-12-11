@@ -3,6 +3,9 @@ import Foundation
 struct ResumeEntry: Codable, Identifiable {
     let video: VideoLink
     let seconds: Double
+    /// Absent in entries saved by earlier builds.
+    var duration: Double?
+    var progress: Double? { duration.flatMap { $0 > 0 ? min(max(seconds / $0, 0), 1) : nil } }
     var id: String { video.id }
 }
 
@@ -15,10 +18,10 @@ struct ResumeEntry: Codable, Identifiable {
            let saved = try? JSONDecoder().decode([ResumeEntry].self, from: data) { entries = saved }
     }
     func record(_ video: VideoLink, _ seconds: Double, duration: Double, finished: Bool = false) {
-        guard seconds.isFinite, finished || seconds >= 3 else { return }
+        guard !video.isLive, seconds.isFinite, finished || seconds >= 3 else { return }
         entries.removeAll { $0.id == video.id }
         if !finished && (!duration.isFinite || duration - seconds > 10) {
-            entries.insert(ResumeEntry(video: video, seconds: seconds), at: 0)
+            entries.insert(ResumeEntry(video: video, seconds: seconds, duration: duration.isFinite && duration > 0 ? duration : nil), at: 0)
         }
         entries = Array(entries.prefix(50))
         if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: key) }
@@ -56,7 +59,8 @@ struct ResumeEntry: Codable, Identifiable {
             let page: Page<Post> = try await get(path, query: query)
             cursor = page.next
             if let cursor, !cursors.insert(cursor).inserted { throw BoostyError("Boosty повторил страницу публикаций.") }
-            let results = page.data.filter { $0.visible && $0.hasVideo && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
+            let posts = page.data.map { post -> Post in var post = post; post.attach(page.blogs); return post }
+            let results = posts.filter { $0.visible && $0.hasVideo && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
             if !results.isEmpty || cursor == nil { return (results, cursor) }
         } while cursor != nil
         return ([], nil)

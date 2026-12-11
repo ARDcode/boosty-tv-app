@@ -127,6 +127,52 @@ private final class APIRedirects: NSObject, URLSessionTaskDelegate {
         account = new
     }
 
+    /// Exchanges a Google, YouTube or Twitch code captured on the pairing page
+    /// for a session bound to this Apple TV's own device id. Matches the call
+    /// boosty.to's redirect page makes. Does not store the result.
+    func exchange(_ code: SocialCode, device: String) async throws -> Account {
+        var parts = URLComponents(string: "https://api.boosty.to/oauth/\(code.provider.tokenPath)/token")!
+        parts.queryItems = [URLQueryItem(name: "code", value: code.code),
+                            URLQueryItem(name: "redirect_uri", value: SocialOAuth.redirectURI),
+                            URLQueryItem(name: "state", value: "web:" + device)]
+        // URLComponents leaves '+' and '/' alone; the code may contain both.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B").replacingOccurrences(of: "/", with: "%2F")
+        guard let url = parts.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        // Shorter than the pairing page's connection timeout, so the phone
+        // always hears the outcome.
+        request.timeoutInterval = 12
+        request.setValue(device, forHTTPHeaderField: "X-From-Id")
+        do {
+            let grant: Grant = try await execute(request)
+            guard !grant.access_token.isEmpty, !grant.refresh_token.isEmpty else {
+                throw BoostyError("Boosty вернул неполную сессию. Начните вход заново.")
+            }
+            let expires = grant.expires_in > 0 ? Date().addingTimeInterval(grant.expires_in) : Date(timeIntervalSince1970: 0)
+            return Account(device: device, access: grant.access_token, refresh: grant.refresh_token, expires: expires)
+        } catch let failure as HTTPFailure {
+            switch (failure.status, failure.reason) {
+            case (_, "oauth_invalid_grant"):
+                throw BoostyError("Код входа уже использован или устарел. Нажмите кнопку входа ещё раз и сразу вставьте новый адрес.")
+            case (429, _): throw BoostyError("Слишком много попыток. Подождите несколько минут.")
+            case (400..<500, _): throw BoostyError("Boosty не принял вход. Нажмите кнопку входа ещё раз.")
+            default: throw BoostyError("Сервис входа Boosty временно недоступен. Попробуйте позже.")
+            }
+        } catch is URLError {
+            throw BoostyError("Apple TV не смогла связаться с Boosty. Проверьте интернет и повторите.")
+        }
+    }
+
+    /// Stores a session handed over by another device (QR sign-in).
+    func adopt(_ new: Account) throws {
+        try Vault.save(new)
+        refreshTask?.cancel()
+        refreshTask = nil
+        accountError = nil
+        account = new
+    }
+
     func logout() throws {
         try Vault.save(nil)
         refreshTask?.cancel()
@@ -194,6 +240,44 @@ private final class APIRedirects: NSObject, URLSessionTaskDelegate {
             let reason = (try? JSONSerialization.jsonObject(with: data) as? [String:Any])?["error"] as? String
             throw HTTPFailure(status: http.statusCode, reason: reason)
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch let error as DecodingError {
+            throw BoostyError("Boosty прислал данные в неожиданном формате (\(input.url?.path ?? "?"): \(Self.describe(error))).")
+        }
+    }
+
+    /// Names the failing field path and the kind of mismatch; never includes values.
+    nonisolated static func describe(_ error: DecodingError) -> String {
+        func path(_ keys: [CodingKey]) -> String {
+            keys.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+        }
+        switch error {
+        case .typeMismatch(let type, let c): return "\(path(c.codingPath)): ожидался \(type)"
+        case .valueNotFound(let type, let c): return "\(path(c.codingPath)): нет значения \(type)"
+        case .keyNotFound(let key, let c): return "\(path(c.codingPath + [key])): нет ключа"
+        case .dataCorrupted(let c): return "\(path(c.codingPath)): \(c.debugDescription)"
+        @unknown default: return "\(error)"
+        }
+    }
+}
+
+@MainActor extension Service {
+    /// The channel's current broadcast, or nil when it has none (Boosty answers 404).
+    func liveStream(_ channel: String) async throws -> LiveStream? {
+        do { return try await get(["v1","blog",channel,"video_stream"]) }
+        catch let failure as HTTPFailure where failure.status == 404 { return nil }
+    }
+
+    /// Online broadcasts among the given channels, checked in parallel.
+    /// Failures count as "not live": this only decorates the UI.
+    func liveStreams(_ channels: [String]) async -> [String: LiveStream] {
+        await withTaskGroup(of: (String, LiveStream?).self) { group in
+            for channel in channels.prefix(60) {
+                group.addTask { (channel, try? await self.liveStream(channel)) }
+            }
+            var result: [String: LiveStream] = [:]
+            for await (channel, stream) in group where stream?.isOnline == true { result[channel] = stream }
+            return result
+        }
     }
 }

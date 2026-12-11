@@ -7,6 +7,12 @@
   var form = document.getElementById('f');
   var status = document.getElementById('status');
   var setup = document.getElementById('setup');
+  var social = document.getElementById('social');
+  var bookmarkMethod = document.getElementById('bookmark-method');
+  var codeForm = document.getElementById('code-form');
+  var codeInput = document.getElementById('code-url');
+  // Without the Google route (an older TV build) the bookmark is the only way.
+  if (social.hidden) bookmarkMethod.open = true;
   var review = document.getElementById('review');
   var send = document.getElementById('send-session');
   var bookmark = document.getElementById('bookmark-url');
@@ -30,10 +36,16 @@
       document.getElementById('run-' + name).hidden = name !== device;
     });
     boosty.textContent = device === 'computer' ? 'Открыть Boosty на компьютере' : 'Открыть Boosty';
+    document.getElementById('copy-hint').textContent = copyHints[device];
     var copy = document.getElementById('copy-bookmark');
     copy.textContent = device === 'computer' ? 'Другой способ: скопировать адрес' : 'Скопировать адрес закладки';
     copy.className = device === 'computer' ? 'secondary' : '';
   }
+  var copyHints = {
+    computer: 'щёлкните адресную строку и нажмите Ctrl+C (на Mac — ⌘C) или перетащите адрес прямо в поле ниже',
+    android: 'нажмите адресную строку, затем значок копирования рядом с адресом или «Копировать»',
+    ios: 'нажмите и удерживайте адресную строку, затем выберите «Скопировать»'
+  };
   var agent = navigator.userAgent || '';
   var ios = /iPhone|iPad|iPod/.test(agent) ||
     (/Macintosh|MacIntel/.test(agent + ' ' + (navigator.platform || '')) && navigator.maxTouchPoints > 1);
@@ -52,6 +64,9 @@
     document.getElementById('clientId').value = '';
     setup.hidden = true;
     review.hidden = true;
+    social.hidden = true;
+    bookmarkMethod.hidden = true;
+    codeInput.value = '';
     message('Готово! Сессия передана на ТВ. Эту вкладку можно закрыть.', true);
   }
   function post(url, body, contentType) {
@@ -113,6 +128,49 @@
     post(form.action, body, 'application/x-www-form-urlencoded').then(function () { button.disabled = false; });
   });
 
+  var codeStatus = document.getElementById('code-status');
+  // Shown under the button: on a phone the page-level status is off screen.
+  function codeMessage(text, ok) {
+    codeStatus.className = ok === false ? 'status err' : 'status';
+    codeStatus.textContent = text;
+    codeStatus.hidden = false;
+  }
+  function sendCode() {
+    var button = document.getElementById('send-code');
+    var value = codeInput.value.trim();
+    if (button.disabled) return;
+    if (!value) {
+      codeMessage('Вставьте адрес страницы Boosty, которая открылась после входа.', false);
+      codeInput.focus();
+      return;
+    }
+    button.disabled = true;
+    codeMessage('ТВ проверяет вход…');
+    fetch(codeForm.action, {
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'url=' + encodeURIComponent(value)
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        if (!response.ok) throw new Error(text && text !== 'rejected' && text.length < 300 ? text : '');
+        done();
+      });
+    }).catch(function (error) {
+      codeMessage(error && error.message ? error.message :
+        'ТВ не ответил. Убедитесь, что экран подключения открыт на ТВ и устройства в одной сети.', false);
+    }).then(function () { button.disabled = false; });
+  }
+  codeForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    sendCode();
+  });
+  // A pasted or dropped address is sent at once: one step fewer on a phone.
+  codeInput.addEventListener('input', function () {
+    if (/[?#&]code=[^&#\s]{8,}/.test(codeInput.value)) sendCode();
+  });
+
   if (incoming.indexOf('#sealed=') === 0) {
     try {
       var value = decodeURIComponent(incoming.substring(8));
@@ -120,6 +178,8 @@
         throw new Error('invalid envelope');
       }
       pending = value;
+      social.hidden = true;
+      bookmarkMethod.hidden = true;
       setup.hidden = true;
       review.hidden = false;
       send.focus();

@@ -5,6 +5,9 @@ import ru.ardcode.boostytv.core.domain.auth.pairing.PairingOffer
 import ru.ardcode.boostytv.core.domain.auth.pairing.PairingService
 import ru.ardcode.boostytv.core.domain.auth.pairing.PairingStartResult
 import ru.ardcode.boostytv.core.auth.SessionParser
+import ru.ardcode.boostytv.core.domain.auth.BoostySocialOAuth
+import ru.ardcode.boostytv.core.domain.auth.SocialLogin
+import ru.ardcode.boostytv.core.domain.auth.SocialLoginException
 import ru.ardcode.boostytv.core.model.Session
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -12,10 +15,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -26,6 +32,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - `GET  /p/{key}` remains compatible with previously saved callbacks
  *  - `POST /p/{key}`  that page (or its bookmarklet) submitting the session
  *  - `POST /pair` accepts the browser's AES-GCM sealed payload
+ *  - `POST /p/{key}/code` takes the address of Boosty's OAuth redirect page
+ *    pasted after Google, YouTube or Twitch sign-in; the TV exchanges the
+ *    code itself (see [SocialLogin])
  *
  * No time limit. Starts when the QR appears; stops after success or when the
  * screen is left. A new attempt gets a fresh internal encryption key.
@@ -37,6 +46,8 @@ class PairingServer(
     /** Explicitly advertised host when a debug emulator is reached through a LAN relay. */
     private val advertisedHost: String? = null,
     private val listenPort: Int = 0,
+    /** Null disables the Google, YouTube and Twitch route. */
+    private val socialLogin: SocialLogin? = null,
 ) : PairingService {
     init {
         require(listenPort in 0..65535) { "Invalid pairing port" }
@@ -61,13 +72,17 @@ class PairingServer(
             val encodedKey = PairingCrypto.encodeKey(secret)
             val offerClaimed = AtomicBoolean(false)
             claimed = offerClaimed
+            // The TV's own Boosty device id for a session obtained by code
+            // exchange; a browser handoff brings its own.
+            val deviceId = UUID.randomUUID().toString()
+            val exchanging = AtomicBoolean(false)
 
             // Catching Throwable, not Exception, is deliberate. A missing class
             // raises NoClassDefFoundError, which is an Error; the previous
             // `catch (e: Exception)` let it escape the coroutine and the pairing
             // screen simply span forever with nothing reported.
             val started = MiniHttpServer(listenPort) { request ->
-                route(request, encodedKey, secret, offerClaimed, onPaired)
+                route(request, encodedKey, secret, offerClaimed, onPaired, deviceId, exchanging)
             }
             val port = try {
                 started.start()
@@ -102,15 +117,20 @@ class PairingServer(
         secret: ByteArray,
         offerClaimed: AtomicBoolean,
         onPaired: (Session) -> Unit,
+        deviceId: String,
+        exchanging: AtomicBoolean,
     ): HttpResponse {
         val pagePath = "${PairingPage.PAIR_PREFIX}/$encodedKey"
 
         return when {
             request.method == "GET" && request.path.trimEnd('/') == PairingOffer.LINK_PATH ->
-                HttpResponse.html(PairingPage.html(encodedKey))
+                HttpResponse.html(page(encodedKey, deviceId))
 
             request.method == "GET" && keyMatches(request.path, pagePath) ->
-                HttpResponse.html(PairingPage.html(encodedKey))
+                HttpResponse.html(page(encodedKey, deviceId))
+
+            request.method == "POST" && keyMatches(request.path, "$pagePath$CODE_SUFFIX") ->
+                exchangeCode(request.formField("url"), deviceId, offerClaimed, exchanging, onPaired)
 
             request.method == "POST" && keyMatches(request.path, pagePath) -> {
                 // The bookmarklet copies one combined blob; someone reading
@@ -139,6 +159,54 @@ class PairingServer(
             }
 
             else -> HttpResponse.notFound()
+        }
+    }
+
+    private fun page(encodedKey: String, deviceId: String): String =
+        PairingPage.html(encodedKey, socialLogin?.let { deviceId })
+
+    /**
+     * Runs on a MiniHttpServer worker, so blocking for the network call is
+     * fine and lets the phone show the real outcome. Messages are for the
+     * user: only someone holding the key can reach this route.
+     */
+    private fun exchangeCode(
+        pasted: String?,
+        deviceId: String,
+        offerClaimed: AtomicBoolean,
+        exchanging: AtomicBoolean,
+        onPaired: (Session) -> Unit,
+    ): HttpResponse {
+        val login = socialLogin ?: return HttpResponse.notFound()
+        if (offerClaimed.get()) return HttpResponse.badRequest("Вход уже передан на ТВ.")
+        val code = when (val parsed = BoostySocialOAuth.parse(pasted.orEmpty())) {
+            is BoostySocialOAuth.Parsed.Code -> parsed.value
+            is BoostySocialOAuth.Parsed.ProviderError -> return HttpResponse.badRequest(
+                if (parsed.error == "access_denied") "Вход отменён. Нажмите кнопку входа ещё раз."
+                else "Сервис входа вернул ошибку «${parsed.error.take(60)}». Нажмите кнопку входа ещё раз.",
+            )
+            BoostySocialOAuth.Parsed.NotRecognised -> return HttpResponse.badRequest(
+                "В адресе нет кода входа. Скопируйте адрес страницы Boosty, открывшейся после входа, целиком.",
+            )
+        }
+        if (!exchanging.compareAndSet(false, true)) {
+            return HttpResponse.badRequest("ТВ уже проверяет вход. Подождите несколько секунд.")
+        }
+        return try {
+            val session = runBlocking { withTimeout(EXCHANGE_TIMEOUT_MILLIS) { login.exchange(code, deviceId) } }
+            if (!offerClaimed.compareAndSet(false, true)) {
+                HttpResponse.badRequest("Вход уже передан на ТВ.")
+            } else {
+                accept(session, onPaired)
+                HttpResponse.ok()
+            }
+        } catch (e: SocialLoginException) {
+            HttpResponse.badRequest(e.message ?: "Boosty не принял вход.")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Code exchange failed: ${t::class.java.simpleName}")
+            HttpResponse.badRequest("ТВ не смог завершить вход. Проверьте интернет на ТВ и повторите.")
+        } finally {
+            exchanging.set(false)
         }
     }
 
@@ -199,6 +267,9 @@ class PairingServer(
 
     companion object {
         const val SEALED_PATH = "/pair"
+        const val CODE_SUFFIX = "/code"
+
+        private const val EXCHANGE_TIMEOUT_MILLIS = 30_000L
 
         private const val SHUTDOWN_GRACE_MILLIS = 750L
         private const val TAG = "PairingServer"

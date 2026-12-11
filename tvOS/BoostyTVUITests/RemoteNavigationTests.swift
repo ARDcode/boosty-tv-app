@@ -7,8 +7,17 @@ final class RemoteNavigationTests: XCTestCase {
     func testLoginAndChannelFiltersWithRemote() throws {
         continueAfterFailure = false
         app.launch()
+        // QR sign-in is the first, focused option.
+        let qr = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "С телефона или компьютера")).firstMatch
+        XCTAssertTrue(qr.waitForExistence(timeout: 15))
+        remote.press(.select)
+        XCTAssertTrue(app.staticTexts["Вход с телефона или компьютера"].waitForExistence(timeout: 10))
+        capture("qr-login")
+        remote.press(.menu)
         let phone = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "По номеру телефона")).firstMatch
-        XCTAssertTrue(phone.waitForExistence(timeout: 15))
+        XCTAssertTrue(phone.waitForExistence(timeout: 5))
+        if !phone.hasFocus { remote.press(.down) }
+        XCTAssertTrue(phone.hasFocus, app.debugDescription)
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["Вход по телефону"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Получить код"].isEnabled)

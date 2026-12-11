@@ -26,6 +26,7 @@ import ru.ardcode.boostytv.feature.home.HomeScreen
 import ru.ardcode.boostytv.feature.pairing.AuthLandingScreen
 import ru.ardcode.boostytv.feature.pairing.QrPairingScreen
 import ru.ardcode.boostytv.feature.pairing.PhoneLoginScreen
+import ru.ardcode.boostytv.feature.pairing.WebLoginScreen
 import ru.ardcode.boostytv.feature.player.PlayerScreen
 import android.net.Uri
 
@@ -34,6 +35,7 @@ object Routes {
     const val AUTH = "auth"
     const val PAIRING_QR = "auth/qr"
     const val PAIRING_PHONE = "auth/phone"
+    const val PAIRING_WEB = "auth/web"
     const val HOME = "home"
     const val BLOG = "blog/{blogUrl}"
     const val PLAYER = "player/{blogUrl}/{postId}"
@@ -89,6 +91,7 @@ fun BoostyNavHost(
 
         composable(Routes.AUTH) {
             AuthLandingScreen(
+                onChooseWebLogin = { navController.navigate(Routes.PAIRING_WEB) },
                 onChoosePhonePairing = { navController.navigate(Routes.PAIRING_QR) },
                 onChooseOnDevice = { navController.navigate(Routes.PAIRING_PHONE) },
             )
@@ -100,6 +103,20 @@ fun BoostyNavHost(
 
         composable(Routes.PAIRING_PHONE) {
             PhoneLoginScreen(onSignedIn = toHome, onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.PAIRING_WEB) {
+            WebLoginScreen(
+                onSignedIn = toHome,
+                onBack = { navController.popBackStack() },
+                // Swap this screen for QR rather than stacking them, so Back
+                // from QR returns to the method list, not to a refused page.
+                onUseQr = {
+                    navController.navigate(Routes.PAIRING_QR) {
+                        popUpTo(Routes.PAIRING_WEB) { inclusive = true }
+                    }
+                },
+            )
         }
 
         composable(Routes.HOME) {

@@ -29,3 +29,6 @@ iptv/.env
 /iptv/
 /tools/
 /Screen_recording_*.mp4
+
+# Xcode per-user state
+xcuserdata/

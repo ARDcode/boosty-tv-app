@@ -39,19 +39,27 @@ private struct Root: View {
                         Spacer()
                         VStack(alignment: .leading, spacing: 32) {
                             Text("Вход").font(.title.bold())
+                            // QR first: it works for every account, including
+                            // Google, YouTube and Twitch ones. Phone sign-in only
+                            // works when a number is linked, which new Boosty
+                            // accounts cannot do.
+                            NavigationLink { QRLogin() } label: {
+                                Label("С телефона или компьютера", systemImage: "qrcode")
+                            }
                             NavigationLink { PhoneLogin() } label: {
                                 Label("По номеру телефона", systemImage: "phone")
                             }
                             Button { guest = true } label: {
                                 Label("Открытые каналы", systemImage: "play.rectangle")
                             }
-                            Text("Открытые видео можно смотреть без аккаунта.").foregroundStyle(.secondary).font(.caption)
+                            Text("Google, YouTube или Twitch — вход по QR-коду. Открытые видео можно смотреть без аккаунта.")
+                                .foregroundStyle(.secondary).font(.caption)
                         }
                         .frame(width: 570, alignment: .leading)
                     }
                     .padding(.horizontal, 70)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.surface.ignoresSafeArea())
+                    .background(AppBackground())
                 }
             }
         }

@@ -21,13 +21,24 @@ struct PlaybackScreen: View {
             } else if !sources.isEmpty {
                 NativePlayer(link: link, sources: sources, history: history) { message in error = message }
                     .ignoresSafeArea()
-            } else { ProgressView("Открываем видео…") }
+            } else { ProgressView(link.isLive ? "Подключаемся к эфиру…" : "Открываем видео…") }
         }
         .onExitCommand { dismiss() }
         .task(id: attempt) {
             error = ""
             sources = []
             do {
+                if link.isLive {
+                    guard let stream = try await service.liveStream(link.channel), stream.isOnline else {
+                        throw BoostyError("Эфир уже закончился.")
+                    }
+                    guard stream.hasAccess else { throw BoostyError("Для просмотра эфира нужна подписка на этого автора.") }
+                    guard !stream.sources.isEmpty else {
+                        throw BoostyError("Boosty не прислал ссылку на эфир в формате для Apple TV (\(stream.formats)).")
+                    }
+                    sources = stream.sources
+                    return
+                }
                 let post: Post = try await service.get(["v1","blog",link.channel,"post",link.post],
                     query: [URLQueryItem(name: "comments_limit", value: "0"),URLQueryItem(name: "reply_limit", value: "0")])
                 guard post.hasAccess == true && post.visible else { throw BoostyError("У вашего аккаунта нет доступа к этому видео.") }
@@ -69,7 +80,7 @@ private struct NativePlayer: UIViewControllerRepresentable {
         var ready = false
         init(_ owner: NativePlayer) {
             self.owner = owner
-            resume = owner.history.entries.first { $0.id == owner.link.id }?.seconds ?? 0
+            resume = owner.link.isLive ? 0 : owner.history.entries.first { $0.id == owner.link.id }?.seconds ?? 0
         }
         func attach(_ view: AVPlayerViewController) {
             controller = view
@@ -142,7 +153,9 @@ private struct NativePlayer: UIViewControllerRepresentable {
         func fallback() {
             failed.insert(selected)
             if let index = owner.sources.indices.first(where: { !failed.contains($0) }) { start(index, play: true) }
-            else { owner.report("Не удалось воспроизвести доступные варианты видео. Проверьте подключение и повторите.") }
+            else { owner.report(owner.link.isLive
+                ? "Не удалось подключиться к эфиру. Возможно, он только что закончился — повторите."
+                : "Не удалось воспроизвести доступные варианты видео. Проверьте подключение и повторите.") }
         }
         func updateMenu() {
             let actions = owner.sources.indices.map { index in
@@ -156,7 +169,7 @@ private struct NativePlayer: UIViewControllerRepresentable {
                 ? [UIMenu(title: "Качество", image: UIImage(systemName: "slider.horizontal.3"), children: actions)] : []
         }
         func savePosition() {
-            guard ready, !ended, let item = player.currentItem, item.currentTime().seconds.isFinite else { return }
+            guard !owner.link.isLive, ready, !ended, let item = player.currentItem, item.currentTime().seconds.isFinite else { return }
             resume = item.currentTime().seconds
             owner.history.record(owner.link, resume, duration: item.duration.seconds)
         }

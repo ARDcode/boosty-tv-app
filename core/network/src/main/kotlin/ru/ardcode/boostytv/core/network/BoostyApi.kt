@@ -86,6 +86,20 @@ interface BoostyApi {
         @Header("X-From-Id") fromId: String = deviceId,
     ): TokenResponseDto
 
+    /**
+     * Exchanges a Google or Twitch authorization code issued to Boosty's web
+     * client. Matches the call boosty.to's redirect page makes (checked
+     * 2026-12-11): a GET, with `state` carrying `web:<device id>`.
+     */
+    @GET("oauth/{provider}/token")
+    suspend fun exchangeSocialCode(
+        @Path("provider") provider: String,
+        @Query("code") code: String,
+        @Query("redirect_uri") redirectUri: String,
+        @Query("state") unregId: String,
+        @Header("X-From-Id") fromId: String,
+    ): TokenResponseDto
+
     @FormUrlEncoded
     @POST("auth/phone/verification_code/send")
     suspend fun sendPhoneCode(

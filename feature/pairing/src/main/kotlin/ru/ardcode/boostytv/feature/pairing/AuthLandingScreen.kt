@@ -45,9 +45,17 @@ import ru.ardcode.boostytv.core.ui.component.BoostyBrand
 import ru.ardcode.boostytv.core.ui.component.ScreenBackdrop
 import ru.ardcode.boostytv.core.ui.theme.Overscan
 
-/** Two remote-friendly sign-in methods, with phone pairing focused initially. */
+/**
+ * Three sign-in methods, ordered by how many accounts they work for.
+ *
+ * Signing in through Boosty's own page on the TV comes first: it works for
+ * Google, YouTube and Twitch accounts and needs no second device. Phone
+ * sign-in comes last because Boosty only sends codes to numbers already linked
+ * to an account, and new accounts cannot link one.
+ */
 @Composable
 fun AuthLandingScreen(
+    onChooseWebLogin: () -> Unit,
     onChoosePhonePairing: () -> Unit,
     onChooseOnDevice: () -> Unit,
 ) {
@@ -80,19 +88,27 @@ fun AuthLandingScreen(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 AuthOption(
-                    title = "С телефона или компьютера",
-                    subtitle = "Откройте QR-код и продолжите вход\nв браузере на своём устройстве.",
-                    action = "Показать QR-код",
-                    icon = R.drawable.auth_phone,
+                    title = "Через Google, YouTube или Twitch",
+                    subtitle = "Войдите прямо на ТВ — так же,\nкак на сайте Boosty.",
+                    action = "Войти на этом ТВ",
+                    icon = R.drawable.auth_tv,
                     recommended = true,
-                    onClick = onChoosePhonePairing,
+                    onClick = onChooseWebLogin,
                     modifier = Modifier.weight(1f).fillMaxHeight().focusRequester(firstOption),
                 )
                 AuthOption(
-                    title = "Войти на этом ТВ",
-                    subtitle = "Введите номер телефона и код\nподтверждения с помощью пульта.",
-                    action = "Войти по номеру телефона",
-                    icon = R.drawable.auth_tv,
+                    title = "С телефона или компьютера",
+                    subtitle = "Войдите через Google на телефоне\nпо QR-коду — без закладок.",
+                    action = "Показать QR-код",
+                    icon = R.drawable.auth_phone,
+                    onClick = onChoosePhonePairing,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                AuthOption(
+                    title = "По номеру телефона",
+                    subtitle = "Если номер привязан\nк вашему аккаунту Boosty.",
+                    action = "Войти по номеру",
+                    icon = R.drawable.auth_phone,
                     onClick = onChooseOnDevice,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )

@@ -9,6 +9,8 @@ import dagger.hilt.components.SingletonComponent
 import ru.ardcode.boostytv.core.domain.auth.SessionManager
 import ru.ardcode.boostytv.core.domain.auth.TokenRefresher
 import ru.ardcode.boostytv.core.domain.auth.PhoneLogin
+import ru.ardcode.boostytv.core.domain.auth.SocialLogin
+import ru.ardcode.boostytv.core.network.BoostySocialLogin
 import ru.ardcode.boostytv.core.network.BoostyPhoneLogin
 import ru.ardcode.boostytv.core.network.BoostyApi
 import ru.ardcode.boostytv.core.network.BoostyTokenRefresher
@@ -41,6 +43,10 @@ abstract class NetworkBindsModule {
     @Binds
     @Singleton
     abstract fun bindPhoneLogin(impl: BoostyPhoneLogin): PhoneLogin
+
+    @Binds
+    @Singleton
+    abstract fun bindSocialLogin(impl: BoostySocialLogin): SocialLogin
 }
 
 @Module
