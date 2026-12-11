@@ -33,38 +33,28 @@ class BoostySocialOAuthTest {
     }
 
     @Test
-    fun `twitch address uses the twitch endpoint`() {
-        val url = BoostySocialOAuth.authorizeUrl(SocialProvider.TWITCH, device)
-        assertTrue(url.startsWith("https://id.twitch.tv/oauth2/authorize?"))
-        assertEquals("user:read:email", query(url)["scope"])
-        assertEquals("twitch", SocialProvider.TWITCH.tokenPath)
-        assertEquals("google", SocialProvider.YOUTUBE.tokenPath)
-    }
-
-    @Test
     fun `pasted redirect address yields the code and the provider from state`() {
-        val state = BoostySocialOAuth.state(SocialProvider.YOUTUBE, device)
+        val state = BoostySocialOAuth.state(SocialProvider.GOOGLE, device)
         val pasted = "https://boosty.to/app/oauth_redirect?state=${java.net.URLEncoder.encode(state, "UTF-8")}" +
             "&code=4%2F0AVG7fiQabcdefghijklmnop&scope=email%20profile&authuser=0&prompt=consent"
         val parsed = BoostySocialOAuth.parse(pasted) as BoostySocialOAuth.Parsed.Code
-        assertEquals(SocialCode(SocialProvider.YOUTUBE, "4/0AVG7fiQabcdefghijklmnop"), parsed.value)
+        assertEquals(SocialCode(SocialProvider.GOOGLE, "4/0AVG7fiQabcdefghijklmnop"), parsed.value)
     }
 
     @Test
     fun `unencoded state and fragment form are accepted`() {
-        val state = BoostySocialOAuth.state(SocialProvider.TWITCH, device)
-        val pasted = "  boosty.to/app/oauth_redirect#code=abcdefghij0123456789abcdefghij&state=$state  "
+        val state = BoostySocialOAuth.state(SocialProvider.GOOGLE, device)
+        val pasted = "  boosty.to/app/oauth_redirect#code=4/0AVG7fiQ+abc0123456789&state=$state  "
         val parsed = BoostySocialOAuth.parse(pasted) as BoostySocialOAuth.Parsed.Code
-        assertEquals(SocialProvider.TWITCH, parsed.value.provider)
-        assertEquals("abcdefghij0123456789abcdefghij", parsed.value.code)
+        assertEquals(SocialCode(SocialProvider.GOOGLE, "4/0AVG7fiQ+abc0123456789"), parsed.value)
     }
 
     @Test
-    fun `bare codes are recognised by shape`() {
-        val google = BoostySocialOAuth.parse("4/0AVG7fiQabcdefghijklmnop") as BoostySocialOAuth.Parsed.Code
-        assertEquals(SocialProvider.GOOGLE, google.value.provider)
-        val twitch = BoostySocialOAuth.parse("abcdefghij0123456789abcdefghij") as BoostySocialOAuth.Parsed.Code
-        assertEquals(SocialProvider.TWITCH, twitch.value.provider)
+    fun `a bare code is accepted, percent-encoded or not`() {
+        for (pasted in listOf("4/0AVG7fiQabcdefghijklmnop", "4%2F0AVG7fiQabcdefghijklmnop")) {
+            val parsed = BoostySocialOAuth.parse(pasted) as BoostySocialOAuth.Parsed.Code
+            assertEquals(SocialCode(SocialProvider.GOOGLE, "4/0AVG7fiQabcdefghijklmnop"), parsed.value)
+        }
     }
 
     @Test

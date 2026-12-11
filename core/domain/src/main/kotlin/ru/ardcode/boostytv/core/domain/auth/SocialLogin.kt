@@ -5,7 +5,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
- * Sign-in with Google, YouTube or Twitch through Boosty's own OAuth clients,
+ * Sign-in with Google through Boosty's own OAuth client,
  * finished by the TV instead of the browser.
  *
  * How Boosty's web client does it (checked against boosty.to on 2026-12-11):
@@ -38,29 +38,18 @@ enum class SocialProvider(
     internal val scope: String,
     internal val extraParams: List<Pair<String, String>>,
 ) {
+    /**
+     * The only provider offered. Boosty's YouTube button is the same Google
+     * client with an extra scope, and Twitch accounts can use the bookmark,
+     * so one button keeps the page obvious. Another provider is one more
+     * entry here: Boosty sends all of them to the same redirect page.
+     */
     GOOGLE(
         tokenPath = "google",
         authorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth",
         clientId = BoostySocialOAuth.GOOGLE_CLIENT_ID,
         scope = "email profile",
         extraParams = listOf("access_type" to "offline", "prompt" to "select_account"),
-    ),
-
-    /** Boosty's YouTube button is Google with an extra read-only YouTube scope. */
-    YOUTUBE(
-        tokenPath = "google",
-        authorizeUrl = "https://accounts.google.com/o/oauth2/v2/auth",
-        clientId = BoostySocialOAuth.GOOGLE_CLIENT_ID,
-        scope = "email profile https://www.googleapis.com/auth/youtube.readonly",
-        extraParams = listOf("access_type" to "offline", "prompt" to "select_account"),
-    ),
-
-    TWITCH(
-        tokenPath = "twitch",
-        authorizeUrl = "https://id.twitch.tv/oauth2/authorize",
-        clientId = "0ygho4mm643mcotz0al01wdvzs69n9",
-        scope = "user:read:email",
-        extraParams = emptyList(),
     ),
     ;
 
@@ -135,18 +124,11 @@ object BoostySocialOAuth {
 
         val params = parameters(text)
         if (params == null) {
-            // Not an address: accept a bare code. Google's start with "4/";
-            // Twitch's are 30 lower-case letters and digits.
+            // Not an address: accept a bare code.
             if (text.any { it.isWhitespace() } || text.length < MIN_CODE_LENGTH || text.length > MAX_CODE_LENGTH) {
                 return Parsed.NotRecognised
             }
-            val code = decode(text)
-            val provider = when {
-                code.startsWith("4/") -> SocialProvider.GOOGLE
-                TWITCH_CODE.matches(code) -> SocialProvider.TWITCH
-                else -> fallback
-            }
-            return Parsed.Code(SocialCode(provider, code))
+            return Parsed.Code(SocialCode(fallback, decode(text)))
         }
 
         val code = params["code"]?.takeIf { it.isNotBlank() }
@@ -155,11 +137,7 @@ object BoostySocialOAuth {
                 ?: Parsed.NotRecognised
         }
         if (code.length > MAX_CODE_LENGTH || code.any { it.isWhitespace() }) return Parsed.NotRecognised
-        val provider = params["state"]?.let(::providerFromState) ?: when {
-            code.startsWith("4/") -> SocialProvider.GOOGLE
-            TWITCH_CODE.matches(code) -> SocialProvider.TWITCH
-            else -> fallback
-        }
+        val provider = params["state"]?.let(::providerFromState) ?: fallback
         return Parsed.Code(SocialCode(provider, code))
     }
 
@@ -196,7 +174,6 @@ object BoostySocialOAuth {
         runCatching { URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
 
     private val PROVIDER_CODE = Regex("\"providerCode\"\\s*:\\s*\"([^\"]+)\"")
-    private val TWITCH_CODE = Regex("[a-z0-9]{30}")
     private const val MIN_CODE_LENGTH = 16
     private const val MAX_CODE_LENGTH = 512
 }

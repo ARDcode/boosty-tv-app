@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sign-in with Google, YouTube or Twitch through Boosty's own OAuth clients,
+/// Sign-in with Google through Boosty's own OAuth client,
 /// finished by the Apple TV instead of the browser. Same protocol as Android
 /// TV's `BoostySocialOAuth` (core/domain).
 ///
@@ -11,25 +11,18 @@ import Foundation
 /// The user pastes that address on the pairing page, and the TV calls
 /// `GET api.boosty.to/oauth/<provider>/token` with its own device id.
 enum SocialProvider: String, CaseIterable, Sendable {
-    case google, youtube, twitch
+    /// The only provider offered, as on Android TV: Boosty's YouTube button is
+    /// the same Google client with an extra scope, and Twitch accounts can use
+    /// the bookmark.
+    case google
 
     /// Path segment of Boosty's token endpoint.
-    var tokenPath: String { self == .twitch ? "twitch" : "google" }
+    var tokenPath: String { "google" }
 
-    fileprivate var authorizeURL: String {
-        self == .twitch ? "https://id.twitch.tv/oauth2/authorize" : "https://accounts.google.com/o/oauth2/v2/auth"
-    }
-    fileprivate var clientID: String { self == .twitch ? "0ygho4mm643mcotz0al01wdvzs69n9" : SocialOAuth.googleClientID }
-    fileprivate var scope: String {
-        switch self {
-        case .google: return "email profile"
-        case .youtube: return "email profile https://www.googleapis.com/auth/youtube.readonly"
-        case .twitch: return "user:read:email"
-        }
-    }
-    fileprivate var extra: [(String, String)] {
-        self == .twitch ? [] : [("access_type", "offline"), ("prompt", "select_account")]
-    }
+    fileprivate var authorizeURL: String { "https://accounts.google.com/o/oauth2/v2/auth" }
+    fileprivate var clientID: String { SocialOAuth.googleClientID }
+    fileprivate var scope: String { "email profile" }
+    fileprivate var extra: [(String, String)] { [("access_type", "offline"), ("prompt", "select_account")] }
 }
 
 struct SocialCode: Equatable, Sendable {
@@ -71,15 +64,14 @@ enum SocialOAuth {
 
         guard let params = parameters(text) else {
             guard !text.contains(where: \.isWhitespace), (16...512).contains(text.count) else { return .notRecognised }
-            let code = decode(text)
-            return .code(SocialCode(provider: guess(code) ?? fallback, code: code))
+            return .code(SocialCode(provider: fallback, code: decode(text)))
         }
         guard let code = params["code"], !code.isEmpty else {
             if let error = params["error"], !error.isEmpty { return .providerError(error) }
             return .notRecognised
         }
         guard code.count <= 512, !code.contains(where: \.isWhitespace) else { return .notRecognised }
-        let provider = params["state"].flatMap(provider(fromState:)) ?? guess(code) ?? fallback
+        let provider = params["state"].flatMap(provider(fromState:)) ?? fallback
         return .code(SocialCode(provider: provider, code: code))
     }
 
@@ -88,12 +80,6 @@ enum SocialOAuth {
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let code = object["providerCode"] as? String, code.hasPrefix(providerPrefix) else { return nil }
         return SocialProvider(rawValue: String(code.dropFirst(providerPrefix.count)))
-    }
-
-    private static func guess(_ code: String) -> SocialProvider? {
-        if code.hasPrefix("4/") { return .google }
-        if code.count == 30, code.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber) }) { return .twitch }
-        return nil
     }
 
     private static func parameters(_ text: String) -> [String: String]? {

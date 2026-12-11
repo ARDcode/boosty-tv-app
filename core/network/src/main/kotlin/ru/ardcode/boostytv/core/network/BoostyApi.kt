@@ -87,7 +87,7 @@ interface BoostyApi {
     ): TokenResponseDto
 
     /**
-     * Exchanges a Google or Twitch authorization code issued to Boosty's web
+     * Exchanges a Google authorization code issued to Boosty's web
      * client. Matches the call boosty.to's redirect page makes (checked
      * 2026-12-11): a GET, with `state` carrying `web:<device id>`.
      */

@@ -86,7 +86,7 @@ struct QRLogin: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .foregroundStyle(Theme.amber)
-            Text("2. Нажмите «Войти через Google» (или YouTube, Twitch) и войдите в аккаунт.")
+            Text("2. Нажмите «Войти через Google» и выберите аккаунт.")
             Text("3. Скопируйте адрес страницы Boosty, которая откроется после входа, и вставьте его на странице подключения.")
             Text("Не закрывайте этот экран: после входа приложение откроется само.")
                 .foregroundStyle(.secondary)

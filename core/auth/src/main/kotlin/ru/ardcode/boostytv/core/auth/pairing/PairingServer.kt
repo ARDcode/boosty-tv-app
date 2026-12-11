@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - `POST /p/{key}`  that page (or its bookmarklet) submitting the session
  *  - `POST /pair` accepts the browser's AES-GCM sealed payload
  *  - `POST /p/{key}/code` takes the address of Boosty's OAuth redirect page
- *    pasted after Google, YouTube or Twitch sign-in; the TV exchanges the
+ *    pasted after Google sign-in; the TV exchanges the
  *    code itself (see [SocialLogin])
  *
  * No time limit. Starts when the QR appears; stops after success or when the
@@ -46,7 +46,7 @@ class PairingServer(
     /** Explicitly advertised host when a debug emulator is reached through a LAN relay. */
     private val advertisedHost: String? = null,
     private val listenPort: Int = 0,
-    /** Null disables the Google, YouTube and Twitch route. */
+    /** Null disables the Google route. */
     private val socialLogin: SocialLogin? = null,
 ) : PairingService {
     init {

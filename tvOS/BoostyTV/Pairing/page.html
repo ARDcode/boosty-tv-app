@@ -51,8 +51,6 @@
   .note { font-size:14px; color:var(--muted); }
   .status { padding:18px 20px; border:1px solid var(--border); border-radius:14px;
     margin:20px 0; background:var(--raised); overflow-wrap:anywhere; }
-  .providers { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px; }
-  .providers .button { margin:0; }
   .method { margin:28px 0; }
   .method > summary { font-size:17px; font-weight:600; }
   .ok { background:#16351F; color:#A1EDB2; border-color:#386548; }
@@ -85,31 +83,27 @@
   <div id="status" role="status" aria-live="polite" hidden></div>
 
   <section id="social" class="card" %%SOCIAL_HIDDEN%%>
-    <h2>Вход через Google, YouTube или Twitch</h2>
+    <h2>Вход через Google</h2>
     <p class="muted">Закладка не нужна. ТВ получает собственный вход, вход в браузере остаётся как был.</p>
     <ol>
-      <li><b>Нажмите кнопку сервиса.</b> Вход откроется в новой вкладке.</li>
+      <li><b>Нажмите «Войти через Google».</b> Вход откроется в новой вкладке.</li>
       <li><b>Войдите и выберите аккаунт.</b> Затем откроется пустая страница Boosty — так и должно быть.</li>
       <li><b>Скопируйте адрес этой страницы целиком</b>: <span id="copy-hint">щёлкните адресную строку и нажмите Ctrl+C (на Mac — ⌘C)</span>.
         Вернитесь на эту вкладку и вставьте адрес в поле ниже.</li>
     </ol>
     <a id="social-google" class="button" href="%%GOOGLE_URL%%" target="_blank" rel="noopener noreferrer">Войти через Google</a>
-    <div class="providers">
-      <a id="social-youtube" class="button secondary" href="%%YOUTUBE_URL%%" target="_blank" rel="noopener noreferrer">YouTube</a>
-      <a id="social-twitch" class="button secondary" href="%%TWITCH_URL%%" target="_blank" rel="noopener noreferrer">Twitch</a>
-    </div>
     <form id="code-form" method="POST" action="%%SUBMIT%%/code">
       <label for="code-url">Адрес страницы Boosty после входа</label>
       <textarea id="code-url" name="url" autocomplete="off" autocapitalize="off" spellcheck="false"
         placeholder="https://boosty.to/app/oauth_redirect?code=…"></textarea>
-      <p class="note">Адрес одноразовый и действует несколько минут. Если ТВ его не принял, нажмите кнопку сервиса ещё раз.</p>
+      <p class="note">Адрес одноразовый и действует несколько минут. Если ТВ его не принял, нажмите «Войти через Google» ещё раз.</p>
       <button id="send-code" type="submit">Войти на ТВ</button>
       <div id="code-status" role="status" aria-live="polite" hidden></div>
     </form>
   </section>
 
   <details id="bookmark-method" class="method">
-  <summary>Другой способ: закладка Boosty TV</summary>
+  <summary>Другой способ: закладка Boosty TV (Twitch и другие)</summary>
   <div id="setup">
     <label for="device-guide">Инструкция для вашего устройства</label>
     <select id="device-guide">

@@ -431,7 +431,7 @@ enum PairingCrypto {
 // MARK: - Page
 
 enum PairingPage {
-    /// `device` is the TV's id for Google, YouTube and Twitch sign-in; nil
+    /// `device` is the TV's id for Google sign-in; nil
     /// keeps only the bookmark route, as on Android TV.
     static func html(key: String, device: String? = nil) throws -> String {
         let page = try resource("page", "html")
@@ -445,8 +445,6 @@ enum PairingPage {
         return page
             .replacingOccurrences(of: "%%SOCIAL_HIDDEN%%", with: device == nil ? "hidden" : "")
             .replacingOccurrences(of: "%%GOOGLE_URL%%", with: social(.google))
-            .replacingOccurrences(of: "%%YOUTUBE_URL%%", with: social(.youtube))
-            .replacingOccurrences(of: "%%TWITCH_URL%%", with: social(.twitch))
             .replacingOccurrences(of: "%%SUBMIT%%", with: "/p/" + key)
             .replacingOccurrences(of: "%%BOOKMARKLET%%", with: clipboardBookmarklet)
             .replacingOccurrences(of: "%%BROWSER_BOOKMARKLET%%", with: "javascript:" + formEncode(handoff))
