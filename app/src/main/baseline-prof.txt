@@ -1,0 +1,4 @@
+# Compiled ahead of time at install, so the first launch and the first scroll
+# do not run through the interpreter. Libraries bring their own profiles.
+HSPLru/ardcode/boostytv/**->**(**)**
+Lru/ardcode/boostytv/**;

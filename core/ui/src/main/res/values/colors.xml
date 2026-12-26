@@ -7,5 +7,6 @@
     <color name="boosty_text">#F2F3F5</color>
     <color name="boosty_text_secondary">#B8BDC7</color>
     <color name="boosty_border">#414752</color>
+    <color name="boosty_live">#EB2938</color>
     <color name="boosty_error">#FF9292</color>
 </resources>

@@ -62,13 +62,14 @@ private val PROGRESSIVE_RANKS = mapOf(
     "ultra_hd" to 8,
 )
 
-private val DASH_TYPES = setOf("dash", "dash_live", "live_playback_dash")
-private val HLS_TYPES = setOf("hls", "hls_live", "live_ondemand_hls", "live_playback_hls")
+private val DASH_TYPES = setOf("dash", "dash_live", "live_dash", "live_playback_dash")
+private val HLS_TYPES = setOf("hls", "hls_live", "live_hls", "live_ondemand_hls", "live_playback_hls")
 
 internal fun PlayerUrlDto.toVideoSourceOrNull(): VideoSource? {
     // Boosty returns a slot per rendition whether or not it produced one.
     if (url.isBlank()) return null
 
+    val type = type.lowercase()
     val kind = when {
         type in DASH_TYPES -> VideoSource.Kind.Dash
         type in HLS_TYPES -> VideoSource.Kind.Hls

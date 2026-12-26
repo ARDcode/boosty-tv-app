@@ -19,7 +19,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,11 +38,12 @@ import androidx.tv.material3.Text
 fun ScreenBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier.fillMaxSize().background(colors.background).drawBehind {
-            drawRect(Brush.radialGradient(
+        modifier.fillMaxSize().background(colors.background).drawWithCache {
+            val glow = Brush.radialGradient(
                 listOf(colors.primary.copy(alpha = 0.07f), Color.Transparent),
                 center = Offset(size.width, 0f), radius = size.width.coerceAtLeast(1f) * 0.85f,
-            ))
+            )
+            onDrawBehind { drawRect(glow) }
         }, content = content,
     )
 }

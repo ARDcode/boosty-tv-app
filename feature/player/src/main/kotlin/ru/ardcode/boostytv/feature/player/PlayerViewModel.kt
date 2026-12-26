@@ -4,9 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
+import ru.ardcode.boostytv.core.domain.repository.LiveRepository
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
+import ru.ardcode.boostytv.core.domain.repository.WatchedVideo
+import ru.ardcode.boostytv.core.domain.userMessage
 import ru.ardcode.boostytv.core.model.ContentBlock
+import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.model.VideoSource
+import ru.ardcode.boostytv.core.ui.component.displayTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,10 +32,12 @@ sealed interface PlayerUiState {
         val video: ContentBlock.Video,
         val candidates: List<VideoSource>,
         val startPositionMs: Long,
+        val author: String = "",
+        val isLive: Boolean = false,
     ) : PlayerUiState
 
     /** Subscription tier does not cover this post. */
-    data class Locked(val title: String) : PlayerUiState
+    data class Locked(val title: String, val isLive: Boolean = false) : PlayerUiState
 
     data class Unplayable(val title: String, val reason: String) : PlayerUiState
 
@@ -41,6 +48,7 @@ sealed interface PlayerUiState {
 class PlayerViewModel @Inject constructor(
     private val blogRepository: BlogRepository,
     private val progressRepository: PlaybackProgressRepository,
+    private val liveRepository: LiveRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<PlayerUiState>(PlayerUiState.Loading)
@@ -53,13 +61,42 @@ class PlayerViewModel @Inject constructor(
         loadJob = viewModelScope.launch {
             _state.value = PlayerUiState.Loading
             _state.value = try {
-                resolve(blogUrl, postId).also { currentCoroutineContext().ensureActive() }
+                (if (postId == LiveStream.POST_ID) resolveLive(blogUrl) else resolve(blogUrl, postId)).also { currentCoroutineContext().ensureActive() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PlayerUiState.Failed(e.message ?: "Не удалось загрузить видео")
+                PlayerUiState.Failed(e.userMessage())
             }
         }
+    }
+
+    private suspend fun resolveLive(blogUrl: String): PlayerUiState {
+        val stream = liveRepository.stream(blogUrl)?.takeIf { it.isOnline }
+            ?: return PlayerUiState.Unplayable("Эфир закончился", "Запись может появиться на странице автора позже.")
+        val title = stream.title.ifBlank { "Прямой эфир" }
+        if (!stream.hasAccess) return PlayerUiState.Locked(title, isLive = true)
+        if (stream.sources.isEmpty()) {
+            return PlayerUiState.Unplayable(title, "Boosty не прислал ссылку на этот эфир. Попробуйте открыть его позже.")
+        }
+        // Only a caption: the broadcast is playable without it.
+        val author = try {
+            blogRepository.blog(blogUrl).ownerName
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ""
+        }
+        return PlayerUiState.Ready(
+            postId = LiveStream.POST_ID,
+            // Blank on purpose: a broadcast has no position to come back to.
+            videoId = "",
+            title = title,
+            video = ContentBlock.Video("", null, title, 0, null, null, stream.thumbnailUrl, null, null, stream.sources, true),
+            candidates = stream.sources,
+            startPositionMs = 0,
+            author = author,
+            isLive = true,
+        )
     }
 
     private suspend fun resolve(blogUrl: String, postId: String): PlayerUiState {
@@ -68,17 +105,17 @@ class PlayerViewModel @Inject constructor(
         // minutes ago may already carry dead links.
         val post = blogRepository.post(blogUrl, postId)
 
-        if (!post.hasAccess) return PlayerUiState.Locked(post.title)
+        if (!post.hasAccess) return PlayerUiState.Locked(post.displayTitle)
         if (post.isWaitingVideo) {
-            return PlayerUiState.Unplayable(post.title, "Автор уже загрузил видео. Оно появится здесь, когда Boosty закончит обработку.")
+            return PlayerUiState.Unplayable(post.displayTitle, "Автор уже загрузил видео. Оно появится здесь, когда Boosty закончит обработку.")
         }
 
         val video = post.primaryVideo
-            ?: return PlayerUiState.Unplayable(post.title, "В этой публикации пока нет доступного видео.")
+            ?: return PlayerUiState.Unplayable(post.displayTitle, "В этой публикации пока нет доступного видео.")
 
         val candidates = playbackCandidates(video)
         if (candidates.isEmpty()) {
-            return PlayerUiState.Unplayable(post.title, "Не удалось получить ссылку на видео. Попробуйте открыть его позже.")
+            return PlayerUiState.Unplayable(post.displayTitle, "Не удалось получить ссылку на видео. Попробуйте открыть его позже.")
         }
 
         val resolvedVideoId = video.id.ifBlank { video.vid.orEmpty() }
@@ -86,17 +123,23 @@ class PlayerViewModel @Inject constructor(
         // Prefer this device's own resume point; fall back to the position
         // Boosty itself recorded from the user's other devices.
         val localResume = progressRepository.resumePositionMs(postId, resolvedVideoId)
-        val boostyResumeMs = (video.timeCode ?: 0).coerceAtLeast(0) * 1000L
+        val boostyResumeMs = boostyResumeMs(video)
         val startMs = if (localResume > 0) localResume else boostyResumeMs
+        progressRepository.remember(WatchedVideo(
+            postId = postId, videoId = resolvedVideoId, blogUrl = post.blogUrl.ifBlank { blogUrl },
+            title = post.displayTitle, blogTitle = post.blogTitle, previewUrl = post.thumbnailUrl,
+            positionMs = startMs, durationMs = video.duration * 1000L, watchedAt = 0,
+        ))
         currentCoroutineContext().ensureActive()
 
         return PlayerUiState.Ready(
             postId = postId,
             videoId = resolvedVideoId,
-            title = post.title,
+            title = post.displayTitle,
             video = video,
             candidates = candidates,
             startPositionMs = startMs,
+            author = post.blogTitle,
         )
     }
 
@@ -111,4 +154,11 @@ class PlayerViewModel @Inject constructor(
         if (playback.postId.isBlank() || playback.videoId.isBlank()) return
         viewModelScope.launch { progressRepository.clear(playback.postId, playback.videoId) }
     }
+}
+
+/** Boosty keeps a finished video's position at its end; that one starts over. */
+internal fun boostyResumeMs(video: ContentBlock.Video): Long {
+    val seconds = video.timeCode ?: return 0
+    if (seconds <= 0 || (video.duration > 0 && seconds >= video.duration - 30)) return 0
+    return seconds * 1000L
 }

@@ -25,8 +25,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -40,23 +40,29 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 
+/** Reads the animated angle while drawing, so a spinning frame does not recompose. */
 @Composable
-fun LoadingState(modifier: Modifier = Modifier) {
+fun BusyIndicator(modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val rotation by rememberInfiniteTransition(label = "loading").animateFloat(
+    val rotation = rememberInfiniteTransition(label = "loading").animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart),
         label = "loading rotation",
     )
+    Canvas(modifier.size(44.dp).progressSemantics()) {
+        val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(track, style = stroke)
+        drawArc(accent, rotation.value, 100f, useCenter = false, style = stroke)
+    }
+}
+
+@Composable
+fun LoadingState(modifier: Modifier = Modifier) {
     ScreenBackdrop(modifier) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Canvas(Modifier.size(44.dp).progressSemantics()) {
-                val stroke = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(track, style = stroke)
-                drawArc(accent, rotation, 100f, useCenter = false, style = stroke)
-            }
+            BusyIndicator()
             Text("Загружаем…", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -85,7 +91,11 @@ fun ErrorState(
         if (onRetry != null) {
             TvActionButton("Попробовать снова", onRetry,
                 modifier = Modifier.focusRequester(retryFocus), icon = Icons.Default.Refresh, primary = true)
-            LaunchedEffect(Unit) { retryFocus.requestFocus() }
+            LaunchedEffect(Unit) {
+                // The screen this replaces is still giving up its own focus in this frame.
+                withFrameNanos { }
+                runCatching { retryFocus.requestFocus() }
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package ru.ardcode.boostytv.feature.player
 
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
@@ -21,6 +22,8 @@ import ru.ardcode.boostytv.core.model.VideoSource
 class FallbackController(
     private val player: ExoPlayer,
     private var candidates: List<VideoSource>,
+    /** A broadcast always opens at its live edge: a carried position means nothing there. */
+    private val isLive: Boolean = false,
     private val mediaSourceFactory: (VideoSource) -> MediaSource = { buildMediaSource(it) },
 ) {
     private var index = -1
@@ -70,7 +73,7 @@ class FallbackController(
         if (target >= candidates.size) return
         index = target
         val source = candidates[target]
-        player.setMediaSource(mediaSourceFactory(source), positionMs)
+        player.setMediaSource(mediaSourceFactory(source), if (isLive) C.TIME_UNSET else positionMs)
         player.prepare()
         player.playWhenReady = playWhenReady
     }

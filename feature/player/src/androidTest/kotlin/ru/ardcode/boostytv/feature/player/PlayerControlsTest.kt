@@ -1,228 +1,194 @@
 package ru.ardcode.boostytv.feature.player
 
-import android.graphics.Rect
-import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.descendants
-import androidx.media3.exoplayer.source.SilenceMediaSource
-import ru.ardcode.boostytv.core.model.ContentBlock
-import ru.ardcode.boostytv.core.model.VideoSource
-import android.view.ViewGroup
 import android.view.View
-import android.widget.Button
-import androidx.compose.foundation.layout.fillMaxSize
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.media3.common.Player
-import androidx.media3.common.SimpleBasePlayer
-import androidx.media3.ui.PlayerControlView
+import androidx.media3.exoplayer.source.SilenceMediaSource
+import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import androidx.media3.ui.R as MediaR
+import ru.ardcode.boostytv.core.model.ContentBlock
+import ru.ardcode.boostytv.core.model.VideoSource
+import ru.ardcode.boostytv.core.ui.theme.BoostyTvTheme
 
+/** The real player and controls under remote keys; the media is ten minutes of silence. */
 @RunWith(AndroidJUnit4::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerControlsTest {
-    @get:Rule val compose = createComposeRule()
-    private lateinit var view: TvPlayerView
-    private var dismissed = false
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private var open by mutableStateOf(true)
+    private var finished = false
+    private lateinit var view: PlayerView
+    private val player: Player get() = view.player!!
 
-    @Test fun backHidesControlsBeforeClosingVideoAndDpadCanShowThemAgain() {
-        screen()
-        device.pressBack()
-        awaitHiddenControlsOrDismissal()
-        compose.runOnIdle {
-            assertFalse("First Back keeps the video open", dismissed)
-            assertOverlayHidden()
-            assertTrue("Hidden video surface retains D-pad focus", view.hasFocus())
-        }
+    @Test fun okPausesAndShowsControlsAndBackClosesOneLayerAtATime() {
+        play()
+        assertFalse("Playback starts without anything over the picture", controlsShown())
+        device.pressDPadCenter()
+        awaitControls(true)
+        compose.runOnIdle { assertFalse(player.playWhenReady) }
+        awaitFocused("Смотреть")
+        // The press that opened the controls must not reach the button under it.
+        SystemClock.sleep(300)
+        compose.runOnIdle { assertFalse(player.playWhenReady) }
 
         device.pressDPadCenter()
-        compose.waitUntil(timeoutMillis = 2_000) { compose.runOnIdle { view.isControllerFullyVisible } }
-        compose.runOnIdle { assertTrue("D-pad restores controls", view.isControllerFullyVisible) }
+        compose.waitUntil(3_000) { compose.runOnIdle { player.playWhenReady } }
+        awaitFocused("Пауза")
         device.pressBack()
-        awaitHiddenControlsOrDismissal()
-        compose.runOnIdle {
-            assertFalse(dismissed)
-            assertOverlayHidden()
-        }
+        awaitControls(false)
+        assertTrue("First Back keeps the video open", open)
         device.pressBack()
-        compose.waitUntil(timeoutMillis = 2_000) { dismissed }
-        compose.runOnIdle { assertTrue("Back with hidden controls closes the video", dismissed) }
+        compose.waitUntil(3_000) { !open }
     }
 
-    @Test fun timeoutHidesTheWholeOverlayWithoutLeavingTheBottomBar() {
-        screen()
-        compose.runOnIdle {
-            view.findViewById<PlayerControlView>(MediaR.id.exo_controller).apply {
-                showTimeoutMs = 150
-                show()
-            }
-        }
-        compose.waitUntil(timeoutMillis = 2_000) {
-            compose.runOnIdle { !view.isControllerFullyVisible }
-        }
-        compose.runOnIdle {
-            assertFalse(dismissed)
-            assertOverlayHidden()
-        }
-        device.pressBack()
-        compose.waitUntil(timeoutMillis = 2_000) { dismissed }
-        compose.runOnIdle { assertTrue("Back after auto-hide closes immediately", dismissed) }
+    @Test fun controlsHideOnlyWhilePlaying() {
+        play()
+        device.pressDPadDown()
+        awaitControls(true)
+        compose.waitUntil(8_000) { !controlsShown() }
+        device.pressDPadCenter()
+        awaitControls(true)
+        SystemClock.sleep(5_000)
+        assertTrue("A paused video keeps its controls", controlsShown())
     }
 
-    @Test fun playingAfterAutoHideKeepsScreenAwakeAndAcceptsRemoteKeys() {
+    @Test fun arrowsCollectIntoOneSeek() {
+        play()
+        val before = compose.runOnIdle { player.currentPosition }
+        repeat(3) { device.pressDPadRight() }
+        assertFalse("Seeking shows the timeline only", controlsShown())
+        assertTrue(compose.onAllNodesWithTag("timeline").fetchSemanticsNodes().isNotEmpty())
+        compose.waitUntil(4_000) { compose.runOnIdle { player.currentPosition >= before + 29_000 } }
+        compose.runOnIdle { assertTrue(player.currentPosition < before + 45_000) }
+        compose.waitUntil(4_000) { compose.onAllNodesWithTag("timeline").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun mediaKeysWorkAndTheScreenStaysOnOnlyDuringPlayback() {
+        play()
+        // Allow a device run to exercise its real inactivity timeout before any remote input.
+        SystemClock.sleep(InstrumentationRegistry.getArguments().getString("playbackIdleMs")?.toLong() ?: 0L)
+        assertTrue(device.isScreenOn)
+        compose.waitUntil(3_000) { compose.runOnIdle { view.keepScreenOn } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        compose.waitUntil(3_000) { compose.runOnIdle { !player.playWhenReady && !view.keepScreenOn } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+        compose.waitUntil(3_000) { compose.runOnIdle { player.currentPosition >= 29_000 } }
+        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        compose.waitUntil(3_000) { compose.runOnIdle { player.isPlaying && view.keepScreenOn } }
+    }
+
+    @Test fun speedPanelHoldsFocusAppliesChoiceAndReturnsToItsButton() {
+        play()
+        device.pressDPadUp()
+        awaitControls(true)
+        awaitFocused("Пауза")
+        repeat(4) { device.pressDPadRight() }
+        compose.onNodeWithText("Скорость: обычная").assertIsFocused()
+        device.pressDPadCenter()
+        compose.waitUntil(3_000) { compose.onAllNodesWithText("1,5×").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Обычная").assertIsFocused()
+        device.pressDPadLeft()
+        device.pressDPadDown()
+        compose.onNodeWithText("1,25×").assertIsFocused()
+        device.pressDPadCenter()
+        compose.waitUntil(3_000) { compose.runOnIdle { player.playbackParameters.speed == 1.25f } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Скорость: 1,25×").assertIsFocused()
+        assertTrue("Back was not needed and the video is open", open)
+    }
+
+    @Test fun backClosesAPanelFirstAndTheControlsNext() {
+        play()
+        device.pressDPadUp()
+        awaitFocused("Пауза")
+        repeat(4) { device.pressDPadRight() }
+        device.pressDPadCenter()
+        compose.waitUntil(3_000) { compose.onAllNodesWithText("1,5×").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        device.pressBack()
+        compose.waitUntil(3_000) { compose.onAllNodesWithText("1,5×").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Скорость: обычная").assertIsFocused()
+        device.pressBack()
+        awaitControls(false)
+        assertTrue(open)
+    }
+
+    @Test fun finishedVideoOffersToStartOver() {
+        play(startMs = 598_500)
+        compose.waitUntil(8_000) { finished }
+        awaitFocused("Смотреть сначала")
+        compose.runOnIdle { assertFalse(view.keepScreenOn) }
+        device.pressDPadCenter()
+        compose.waitUntil(3_000) { compose.runOnIdle { player.isPlaying && player.currentPosition < 10_000 } }
+    }
+
+    @Test fun pictureAreaFillsTheWindow() {
+        play()
+        compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            assertEquals(decor.width to decor.height, view.width to view.height)
+        }
+    }
+
+    private fun play(startMs: Long = 0) {
         val source = VideoSource(VideoSource.Kind.Progressive, "test", 1, "high")
         val video = ContentBlock.Video("v", null, "Test", 600, null, null, null, null, null, listOf(source), true)
-        val ready = PlayerUiState.Ready("p", "v", "Test", video, listOf(source), 0)
-        lateinit var root: ViewGroup
+        val ready = PlayerUiState.Ready("p", "v", "Тестовое видео", video, listOf(source), startMs, "Автор")
         compose.setContent {
-            Dialog(onDismissRequest = { dismissed = true },
-                properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                root = LocalView.current.rootView as ViewGroup
-                VideoSurface(ready, { _, _ -> }, {}) { SilenceMediaSource(600_000_000L) }
+            BoostyTvTheme {
+                if (open) {
+                    androidx.activity.compose.BackHandler { open = false }
+                    VideoSurface(ready, { _, _ -> }, { finished = true }) { SilenceMediaSource(600_000_000L) }
+                } else Box {}
             }
         }
         compose.waitUntil(15_000) {
             compose.runOnIdle {
-                root.descendants.filterIsInstance<TvPlayerView>().firstOrNull()?.let {
-                    view = it
-                    it.player?.isPlaying == true && !it.isControllerFullyVisible && it.keepScreenOn
-                } == true
+                val found = (compose.activity.window.decorView as ViewGroup).find()
+                if (found != null) view = found
+                found?.player?.isPlaying == true
             }
         }
-        // Allow a device run to exercise its real inactivity timeout before any remote input.
-        val idleMs = InstrumentationRegistry.getArguments().getString("playbackIdleMs")?.toLong() ?: 0L
-        SystemClock.sleep(idleMs)
-        assertTrue("Display stays on during playback", device.isScreenOn)
-        compose.runOnIdle {
-            assertTrue(view.player!!.isPlaying)
-            assertTrue(view.player!!.currentPosition >= idleMs)
-        }
-        device.pressDPadCenter()
-        compose.waitUntil(3_000) { compose.runOnIdle { view.isControllerFullyVisible } }
-        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PAUSE)
-        compose.waitUntil(3_000) { compose.runOnIdle { !view.player!!.playWhenReady && !view.keepScreenOn } }
-        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
-        compose.waitUntil(3_000) { compose.runOnIdle { view.player!!.currentPosition >= 30_000 } }
-        device.pressKeyCode(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-        compose.waitUntil(3_000) { compose.runOnIdle { view.player!!.isPlaying && view.keepScreenOn } }
-        assertFalse(dismissed)
     }
 
-    @Test fun seekAmountsAreCentredInsideTheirArrowIcons() {
-        screen()
-        compose.runOnIdle {
-            listOf(MediaR.id.exo_rew_with_amount to "10", MediaR.id.exo_ffwd_with_amount to "30").forEach { (id, amount) ->
-                val button = view.findViewById<Button>(id)
-                val text = button.text.toString()
-                assertEquals(amount, text)
-                val glyphs = Rect()
-                button.paint.getTextBounds(text, 0, text.length, glyphs)
-                val textCentreY = button.baseline + glyphs.exactCenterY()
-                // The arrow's circular part is centred at y=13 in a 24-unit viewport,
-                // scaled to 70% around the centre by Media3's vector drawable.
-                val arrowCentreY = button.height * (12f + 0.7f) / 24f
-                val tolerance = button.resources.displayMetrics.density * 1.5f
-                assertEquals("Seek amount is vertically centred", arrowCentreY, textCentreY, tolerance)
-                val line = button.layout
-                assertEquals("Seek amount is horizontally centred", button.width / 2f,
-                    button.compoundPaddingLeft + (line.getLineLeft(0) + line.getLineRight(0)) / 2f, tolerance)
-            }
-        }
-        device.takeScreenshot(File(InstrumentationRegistry.getInstrumentation().targetContext
-            .getExternalFilesDir(null), "player-controls.png"))
+    private fun View.find(): PlayerView? = when (this) {
+        is PlayerView -> this
+        is ViewGroup -> (0 until childCount).firstNotNullOfOrNull { getChildAt(it).find() }
+        else -> null
     }
 
-    @Test fun holdingOrCancellingBackDoesNotCloseTheVideo() {
-        screen()
-        compose.runOnIdle {
-            val now = SystemClock.uptimeMillis()
-            assertTrue(view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0)))
-            assertTrue(view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 1)))
-            assertTrue(view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0,
-                0, -1, 0, KeyEvent.FLAG_CANCELED)))
-            assertTrue(view.isControllerFullyVisible)
-            assertFalse(dismissed)
-        }
-        device.pressBack()
-        awaitHiddenControlsOrDismissal()
-        compose.runOnIdle {
-            assertFalse(dismissed)
-            assertOverlayHidden()
-        }
-    }
+    private fun controlsShown() =
+        compose.onAllNodesWithContentDescription("С начала").fetchSemanticsNodes().isNotEmpty()
 
-    private fun assertOverlayHidden() {
-        assertEquals(View.GONE, view.findViewById<PlayerControlView>(MediaR.id.exo_controller).visibility)
-        listOf(MediaR.id.exo_bottom_bar, MediaR.id.exo_progress, MediaR.id.exo_center_controls).forEach { id ->
-            assertFalse("No part of the controls remains visible", view.findViewById<View>(id).isShown)
-        }
-    }
+    private fun awaitControls(shown: Boolean) = compose.waitUntil(3_000) { controlsShown() == shown }
 
-    private fun awaitHiddenControlsOrDismissal() {
-        compose.waitUntil(timeoutMillis = 2_000) {
-            compose.runOnIdle { dismissed || !view.isControllerFullyVisible }
-        }
-    }
-
-    private fun screen() {
-        compose.setContent {
-            var open by androidx.compose.runtime.remember { mutableStateOf(true) }
-            if (open) Dialog(
-                onDismissRequest = { dismissed = true; open = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            ) {
-                AndroidView(
-                    factory = { context ->
-                        TvPlayerView(context).apply {
-                            view = this
-                            player = TestPlayer()
-                            applyPlayerAppearance(this, "Тестовое видео")
-                            isFocusable = true
-                            requestFocus()
-                            showController()
-                        }
-                    },
-                    onRelease = { it.player?.release(); it.player = null },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-        compose.waitForIdle()
-        compose.waitUntil(timeoutMillis = 5_000) { compose.runOnIdle { view.hasWindowFocus() } }
-    }
-
-    /** Seekable video state with no account, network or decoder involved. */
-    private class TestPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
-        override fun getState(): State = State.Builder()
-            .setAvailableCommands(Player.Commands.Builder().addAll(
-                Player.COMMAND_PLAY_PAUSE, Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_GET_TIMELINE, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD,
-            ).build())
-            .setPlaybackState(Player.STATE_READY)
-            .setPlaylist(listOf(MediaItemData.Builder("test-video")
-                .setIsSeekable(true).setDurationUs(120_000_000).build()))
-            .setContentPositionMs(40_000)
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(30_000)
-            .build()
+    private fun awaitFocused(description: String) = compose.waitUntil(4_000) {
+        runCatching { compose.onNodeWithContentDescription(description).assertIsFocused() }.isSuccess
     }
 }

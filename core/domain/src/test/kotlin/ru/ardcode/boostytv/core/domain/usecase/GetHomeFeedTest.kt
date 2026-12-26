@@ -9,6 +9,7 @@ import ru.ardcode.boostytv.core.model.Post
 import ru.ardcode.boostytv.core.model.Subscription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -69,5 +70,17 @@ class GetHomeFeedTest {
         }()
         assertEquals(25, feed.rows.size)
         assertEquals(4, peak)
+    }
+
+    @Test fun `ready authors are emitted in order without waiting for slow ones`() = runTest {
+        val emissions = loader(4) {
+            // The second author answers last, the third fails.
+            delay(if (it == "2") 1_000 else 10)
+            if (it == "3") throw IOException()
+            listOf(post(it))
+        }.stream().toList()
+        assertEquals(listOf(listOf("1"), listOf("1", "2"), listOf("1", "2", "4")),
+            emissions.map { feed -> feed.rows.map { it.blog.url } })
+        assertEquals(listOf(false, false, true), emissions.map { it.isComplete })
     }
 }

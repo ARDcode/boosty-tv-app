@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ru.ardcode.boostytv.core.domain.auth.SessionManager
 import ru.ardcode.boostytv.core.domain.auth.WebLoginSessionCleaner
+import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
 import ru.ardcode.boostytv.core.model.AuthState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import javax.inject.Inject
 class RootViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val webLoginSessionCleaner: WebLoginSessionCleaner,
+    private val progressRepository: PlaybackProgressRepository,
 ) : ViewModel() {
     data class SignOutState(val inProgress: Boolean = false, val error: String? = null)
 
@@ -32,6 +34,7 @@ class RootViewModel @Inject constructor(
             try {
                 webLoginSessionCleaner.clear()
                 sessionManager.signOut()
+                progressRepository.clearAll()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

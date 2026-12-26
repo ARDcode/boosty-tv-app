@@ -21,21 +21,20 @@ data class Post(
     val blocks: List<ContentBlock>,
     val teaser: List<ContentBlock>,
 ) {
-    /** Includes processing videos and video teasers of locked posts. */
-    val hasVideo: Boolean
-        get() = isWaitingVideo || (blocks + teaser).any { it is ContentBlock.Video }
+    // Computed once per post: cards read these on every recomposition, and
+    // walking the body blocks each time showed up while scrolling.
 
-    val videos: List<ContentBlock.Video>
-        get() = blocks.filterIsInstance<ContentBlock.Video>()
+    val videos: List<ContentBlock.Video> = blocks.filterIsInstance<ContentBlock.Video>()
+
+    /** Includes processing videos and video teasers of locked posts. */
+    val hasVideo: Boolean = isWaitingVideo || videos.isNotEmpty() || teaser.any { it is ContentBlock.Video }
 
     /** The video this post is "about", if any -- drives the card and the player. */
-    val primaryVideo: ContentBlock.Video?
-        get() = videos.firstOrNull { it.isReady && it.hasPlayableSource }
+    val primaryVideo: ContentBlock.Video? = videos.firstOrNull { it.isReady && it.hasPlayableSource }
 
-    val thumbnailUrl: String?
-        get() = videos.firstNotNullOfOrNull { it.previewUrl }
-            ?: teaser.filterIsInstance<ContentBlock.Video>().firstNotNullOfOrNull { it.previewUrl }
-            ?: (blocks + teaser).filterIsInstance<ContentBlock.Image>().firstOrNull()?.url
+    val thumbnailUrl: String? = videos.firstNotNullOfOrNull { it.previewUrl }
+        ?: teaser.firstNotNullOfOrNull { (it as? ContentBlock.Video)?.previewUrl }
+        ?: (blocks + teaser).firstNotNullOfOrNull { (it as? ContentBlock.Image)?.url }
 
     val isPlayable: Boolean
         get() = hasAccess && !isWaitingVideo && primaryVideo != null

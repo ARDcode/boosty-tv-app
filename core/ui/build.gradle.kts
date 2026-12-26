@@ -34,6 +34,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.paging.runtime)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -6,22 +6,33 @@ import androidx.paging.PagingData
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
+import androidx.paging.map
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ru.ardcode.boostytv.core.domain.repository.BlogTag
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.model.Blog
-import ru.ardcode.boostytv.core.model.Post
+import ru.ardcode.boostytv.core.model.LiveStream
+import ru.ardcode.boostytv.core.domain.repository.LiveRepository
+import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
+import ru.ardcode.boostytv.core.domain.userMessage
+import ru.ardcode.boostytv.core.ui.component.VideoItem
+import ru.ardcode.boostytv.core.ui.component.formatRemaining
+import ru.ardcode.boostytv.core.ui.component.toVideoItem
 import ru.ardcode.boostytv.core.ui.paging.CursorPagingSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -31,7 +42,18 @@ data class BlogFilters(val query: String = "", val tag: BlogTag? = null)
 @HiltViewModel
 class BlogViewModel @Inject constructor(
     private val repository: BlogRepository,
+    progress: PlaybackProgressRepository,
+    private val liveRepository: LiveRepository,
 ) : ViewModel() {
+
+    private val _live = MutableStateFlow<LiveStream?>(null)
+    /** The broadcast on air now; an announced one is not shown. */
+    val live: StateFlow<LiveStream?> = _live.asStateFlow()
+
+    private val watched = progress.unfinished
+        .map { videos -> videos.associateBy { it.postId } }
+        .onStart { emit(emptyMap()) }
+        .distinctUntilChanged()
 
     private val _blog = MutableStateFlow<Blog?>(null)
     val blog: StateFlow<Blog?> = _blog.asStateFlow()
@@ -67,7 +89,7 @@ class BlogViewModel @Inject constructor(
      * Deriving the pager from a StateFlow keeps the instance stable while still
      * reacting to the blog changing.
      */
-    val posts: Flow<PagingData<Post>> = target
+    val videos: Flow<PagingData<VideoItem>> = target
         .filterNotNull()
         .combine(filters) { url, filters -> url to filters }
         .flatMapLatest { (blogUrl, filters) ->
@@ -76,12 +98,22 @@ class BlogViewModel @Inject constructor(
                 pagingSourceFactory = { CursorPagingSource { repository.postsPage(blogUrl, it, filters.query, filters.tag?.id) } },
             ).flow
         }
+        .map { page -> page.map { it.toVideoItem() } }
+        .cachedIn(viewModelScope)
+        // Outside the cache: a new checkpoint redraws the bars, not the list.
+        .combine(watched) { page, watched ->
+            page.map { item ->
+                val video = watched[item.postId] ?: return@map item
+                item.copy(progress = video.fraction, remaining = formatRemaining(video.positionMs, video.durationMs))
+            }
+        }
         .cachedIn(viewModelScope)
 
     fun load(blogUrl: String) {
         if (target.value == blogUrl && (_blog.value != null || headerJob?.isActive == true)) return
         if (target.value != blogUrl) {
             _blog.value = null
+            _live.value = null
             _filters.value = BlogFilters()
         }
         target.value = blogUrl
@@ -97,10 +129,26 @@ class BlogViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _error.value = e.message ?: "Could not load this channel"
+                _error.value = e.userMessage()
             }
         }
     }
+
+    /** Runs while the page is on screen. A failed check keeps what is shown. */
+    suspend fun watchLive(blogUrl: String) {
+        while (true) {
+            try {
+                _live.value = liveRepository.stream(blogUrl)?.takeIf { it.isOnline }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Only decorates the page; the next check may succeed.
+            }
+            delay(LIVE_CHECK_MS)
+        }
+    }
+
+    private companion object { const val LIVE_CHECK_MS = 60_000L }
 
     /** Retry only the header request; the grid retries through Paging's own retry(). */
     fun retryBlog() {

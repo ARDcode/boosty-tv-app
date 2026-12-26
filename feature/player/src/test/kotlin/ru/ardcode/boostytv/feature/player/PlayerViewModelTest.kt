@@ -1,8 +1,10 @@
 package ru.ardcode.boostytv.feature.player
 
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
+import ru.ardcode.boostytv.core.domain.repository.LiveRepository
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
 import ru.ardcode.boostytv.core.model.ContentBlock
+import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.model.Post
 import ru.ardcode.boostytv.core.model.VideoSource
 import io.mockk.coEvery
@@ -29,6 +31,7 @@ class PlayerViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val blogs = mockk<BlogRepository>()
     private val progress = mockk<PlaybackProgressRepository>(relaxed = true)
+    private val lives = mockk<LiveRepository>()
 
     @Before fun setup() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -45,7 +48,7 @@ class PlayerViewModelTest {
             post("old")
         }
         coEvery { blogs.post("blog", "new") } returns post("new")
-        val model = PlayerViewModel(blogs, progress)
+        val model = PlayerViewModel(blogs, progress, lives)
         model.load("blog", "old")
         runCurrent()
         model.load("blog", "new")
@@ -59,7 +62,7 @@ class PlayerViewModelTest {
 
     @Test fun `queued progress keeps the identity of the video that reported it`() = runTest(dispatcher) {
         coEvery { blogs.post("blog", any()) } answers { post(secondArg()) }
-        val model = PlayerViewModel(blogs, progress)
+        val model = PlayerViewModel(blogs, progress, lives)
         model.load("blog", "old")
         advanceUntilIdle()
         val old = model.state.value as PlayerUiState.Ready
@@ -74,7 +77,7 @@ class PlayerViewModelTest {
 
     @Test fun `final callbacks from a disposed player retain its old video identity`() = runTest(dispatcher) {
         coEvery { blogs.post("blog", any()) } answers { post(secondArg()) }
-        val model = PlayerViewModel(blogs, progress)
+        val model = PlayerViewModel(blogs, progress, lives)
         model.load("blog", "old")
         advanceUntilIdle()
         val disposed = model.state.value as PlayerUiState.Ready
@@ -91,9 +94,37 @@ class PlayerViewModelTest {
 
     @Test fun `cancelling a load does not produce a failure screen`() = runTest(dispatcher) {
         coEvery { blogs.post("blog", "post") } throws CancellationException()
-        val model = PlayerViewModel(blogs, progress)
+        val model = PlayerViewModel(blogs, progress, lives)
         model.load("blog", "post")
         advanceUntilIdle()
         assertEquals(PlayerUiState.Loading, model.state.value)
+    }
+
+    @Test fun `a broadcast plays from its live links and leaves no history`() = runTest(dispatcher) {
+        val source = VideoSource(VideoSource.Kind.Hls, "https://x/live.m3u8", 0, "hls_live")
+        val stream = LiveStream("blog", "Стрим", true, true, null, 5, null, listOf(source))
+        coEvery { lives.stream("blog") } returns stream
+        coEvery { blogs.blog("blog") } throws java.io.IOException("the caption is optional")
+        val model = PlayerViewModel(blogs, progress, lives)
+        model.load("blog", LiveStream.POST_ID)
+        advanceUntilIdle()
+        val ready = model.state.value as PlayerUiState.Ready
+        assertEquals(listOf(source), ready.candidates)
+        assertEquals(true, ready.isLive)
+        model.onProgress(ready, 60_000, 600_000)
+        model.onPlaybackEnded(ready)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { progress.remember(any()) }
+        coVerify(exactly = 0) { progress.save(any(), any(), any(), any()) }
+
+        coEvery { lives.stream("blog") } returns stream.copy(hasAccess = false, sources = emptyList())
+        model.load("blog", LiveStream.POST_ID)
+        advanceUntilIdle()
+        assertEquals(PlayerUiState.Locked("Стрим", isLive = true), model.state.value)
+
+        coEvery { lives.stream("blog") } returns stream.copy(isOnline = false)
+        model.load("blog", LiveStream.POST_ID)
+        advanceUntilIdle()
+        assertEquals("Эфир закончился", (model.state.value as PlayerUiState.Unplayable).title)
     }
 }

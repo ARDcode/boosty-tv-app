@@ -2,123 +2,193 @@ package ru.ardcode.boostytv.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.ui.PlayerView
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.activity.ComponentActivity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import ru.ardcode.boostytv.core.model.Blog
-import ru.ardcode.boostytv.core.model.Post
-import ru.ardcode.boostytv.core.ui.theme.BoostyTvTheme
-import ru.ardcode.boostytv.feature.home.HomeLayout
-import ru.ardcode.boostytv.feature.home.HomeRow
-import ru.ardcode.boostytv.feature.home.HomeUiState
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.ardcode.boostytv.core.ui.component.VideoItem
+import ru.ardcode.boostytv.core.ui.theme.BoostyTvTheme
+import ru.ardcode.boostytv.feature.home.AuthorItem
+import ru.ardcode.boostytv.feature.home.HomeLayout
+import ru.ardcode.boostytv.feature.home.HomeSection
+import ru.ardcode.boostytv.feature.home.HomeUiState
 
-/** Exercise the actual home layout, including its full-width author headings. */
+/** Drives the actual home layout with remote keys, with no account or network access. */
 @RunWith(AndroidJUnit4::class)
-@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 class HomeRowFocusTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private var opened: Pair<String, String>? = null
+    private var state by mutableStateOf<HomeUiState?>(null)
 
-    @Test fun downFromProfileAndAuthorHeadingStartsAtFirstVideo() {
+    @Test fun pageOpensOnTheFirstVideoAndEachRowStartsAtItsFirst() {
         screen()
-        compose.onNodeWithText("Выйти").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Выйти").performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Автор 0").assertIsFocused()
-        compose.onNodeWithText("Автор 0").performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Видео 0.0").assertIsFocused().assertIsDisplayed()
+        focused("Видео 0.0")
+        repeat(5) { press { pressDPadRight() } }
+        focused("Видео 0.5")
+        press { pressDPadDown() }
+        focused("Видео 1.0")
+        press { pressDPadUp() }
+        // Coming back vertically starts the row over, even after scrolling it.
+        focused("Видео 0.0")
+        press { pressDPadUp() }
+        press { pressDPadUp() }
+        compose.onNodeWithText("Обновить").assertExists()
+        press { pressDPadDown() }
+        focused("Видео 0.0")
     }
 
-    @Test fun verticalReentryResetsAPreviouslyScrolledRowToItsStart() {
+    @Test fun returningFromPlayerKeepsRowAndCard() {
         screen()
-        firstVideo()
-        repeat(5) { index ->
-            compose.onNodeWithText("Видео 0.$index").performKeyInput { pressKey(Key.DirectionRight) }
-        }
-        compose.onNodeWithText("Видео 0.5").assertIsFocused()
-        compose.onNodeWithText("Видео 0.5").performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Автор 1").assertIsFocused()
-        compose.onNodeWithText("Автор 1").performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Видео 0.0").assertIsFocused().assertIsDisplayed()
-        // The same reset applies when entering through this row's own heading.
-        compose.onNodeWithText("Видео 0.0").performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithText("Видео 0.1").performKeyInput { pressKey(Key.DirectionUp) }
-        compose.onNodeWithText("Автор 0").assertIsFocused()
-        compose.onNodeWithText("Автор 0").performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Видео 0.0").assertIsFocused().assertIsDisplayed()
+        focused("Видео 0.0")
+        repeat(6) { press { pressDPadDown() } }
+        repeat(4) { press { pressDPadRight() } }
+        focused("Видео 6.4")
+        val before = card("Видео 6.4").getBoundsInRoot()
+        press { pressDPadCenter() }
+        compose.waitUntil(5_000) { opened == "blog6" to "6.4" }
+        compose.onNodeWithTag("player").assertExists()
+        device.pressBack()
+        focused("Видео 6.4")
+        assertEquals("The card is where it was", before, card("Видео 6.4").getBoundsInRoot())
     }
 
-    @Test fun returningFromPlayerKeepsTheSelectedVideo() {
+    @Test fun returningFromAnAuthorKeepsTheLinkFocused() {
         screen()
-        firstVideo()
-        repeat(4) { index ->
-            compose.onNodeWithText("Видео 0.$index").performKeyInput { pressKey(Key.DirectionRight) }
-        }
-        compose.onNodeWithText("Видео 0.4").performKeyInput { pressKey(Key.DirectionCenter) }
+        focused("Видео 0.0")
+        repeat(8) { press { pressDPadRight() } }
+        focused("Все видео")
+        press { pressDPadCenter() }
+        compose.waitUntil(5_000) { opened == "blog0" to "" }
+        device.pressBack()
+        focused("Все видео")
+    }
+
+    @Test fun aBroadcastFoundLaterTakesFocusOnlyFromAnUntouchedPage() {
+        val live = HomeSection.Videos("live", "Сейчас в эфире",
+            listOf(VideoItem("live", "blog1", "Стрим", "Автор 1", null, live = VideoItem.Live("5 зрителей", ""))))
+        screen()
+        focused("Видео 0.0")
+        state = HomeUiState.Content(listOf(live) + fixture.sections)
+        focused("Стрим")
+
+        state = fixture
+        press { pressDPadDown() }
+        press { pressDPadDown() }
+        press { pressDPadRight() }
+        val chosen = compose.onAllNodes(isFocused()).fetchSemanticsNodes().single().config[SemanticsProperties.Text]
+        state = HomeUiState.Content(listOf(live) + fixture.sections)
         compose.waitForIdle()
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        focused(chosen.first().text)
+    }
+
+    @Test fun playerCoversTheWholeDisplay() {
+        screen()
+        focused("Видео 0.0")
+        press { pressDPadCenter() }
+        compose.waitUntil(5_000) { opened != null }
         compose.waitForIdle()
-        compose.onNodeWithText("Видео 0.4").assertIsFocused().assertIsDisplayed()
-    }
-
-    private fun firstVideo() {
-        compose.onNodeWithText("Автор 0").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
-        compose.onNodeWithText("Автор 0").performKeyInput { pressKey(Key.DirectionDown) }
-        compose.onNodeWithText("Видео 0.0").assertIsFocused()
-    }
-
-    private fun screen() {
-        compose.setContent {
-            BoostyTvTheme { TestHome() }
+        val player = compose.onNodeWithTag("player").getBoundsInRoot()
+        assertEquals(compose.onRoot().getBoundsInRoot(), player)
+        compose.runOnIdle {
+            val decor = compose.activity.window.decorView
+            val density = compose.activity.resources.displayMetrics.density
+            assertEquals(decor.width.toFloat(), (player.right - player.left).value * density, 1f)
+            assertEquals(decor.height.toFloat(), (player.bottom - player.top).value * density, 1f)
         }
+    }
+
+    @Test fun playerArgumentsAreDecodedExactlyOnce() {
+        val blog = "author+name %2F"
+        val post = "post/with+percent%25"
+        screen(open = { Routes.player(blog, post) })
+        focused("Видео 0.0")
+        press { pressDPadCenter() }
+        compose.waitUntil(5_000) { opened == blog to post }
+    }
+
+    /** The test clock draws frames only while waiting; a list needs one to prepare its next cards. */
+    private fun press(key: UiDevice.() -> Boolean) {
+        device.key()
+        compose.waitForIdle()
+    }
+
+    private fun focused(text: String) {
+        try {
+            compose.waitUntil(5_000) { runCatching { card(text).assertIsFocused() }.isSuccess }
+        } catch (e: ComposeTimeoutException) {
+            val actual = compose.onAllNodes(isFocused()).fetchSemanticsNodes()
+                .map { node -> node.config.getOrNull(SemanticsProperties.Text) }
+            throw AssertionError("Expected focus on $text, it is on $actual", e)
+        }
+        compose.waitForIdle()
+        card(text).assertIsFocused().assertIsDisplayed()
+    }
+
+    /** The page also names the focused video in its header, which is not a target. */
+    private fun card(text: String) = compose.onNode(hasText(text) and hasClickAction())
+
+    private fun screen(open: (Pair<String, String>) -> String = { Routes.player(it.first, it.second) }) {
+        compose.setContent { BoostyTvTheme { TestHome(open) } }
+        // Leave touch mode, in which nothing is focused.
+        compose.waitForIdle()
     }
 
     @Composable
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun TestHome() {
+    private fun TestHome(open: (Pair<String, String>) -> String) {
         val nav = rememberNavController()
         NavHost(nav, startDestination = Routes.HOME) {
             composable(Routes.HOME) {
                 HomeLayout(
-                    state = fixture,
-                    onPostClick = { nav.navigate(Routes.player(it.blogUrl, it.id)) },
-                    onBlogClick = {}, onSignOut = {}, onRefresh = {},
+                    state = state ?: fixture,
+                    onVideoClick = { blog, post -> nav.navigate(open(blog to post)) },
+                    onBlogClick = { nav.navigate(Routes.blog(it)) }, onSignOut = {}, onRefresh = {},
                 )
             }
-            playerDestination { _, _ ->
-                Box(Modifier.fillMaxSize()) {
-                    AndroidView(factory = { context ->
-                        PlayerView(context).apply { isFocusable = true; requestFocus() }
-                    }, modifier = Modifier.fillMaxSize())
-                }
+            composable(Routes.BLOG) { entry ->
+                opened = entry.arguments?.getString("blogUrl").orEmpty() to ""
+                Box(Modifier.size(10.dp))
+            }
+            playerDestination { blog, post ->
+                opened = blog to post
+                Box(Modifier.fillMaxSize().testTag("player"))
             }
         }
     }
 
-    private val fixture = HomeUiState.Content((0..3).map { row ->
-        HomeRow(
-            blog = Blog("blog$row", "Канал $row", "Автор $row", null, null, 0, 8, true, false, null),
-            posts = (0..7).map { column ->
-                Post("$row.$column", column.toLong(), "Видео $row.$column", "blog$row", "Канал $row", 0,
-                    true, false, false, false, null, emptyList(), emptyList())
-            },
+    private val fixture: HomeUiState.Content = HomeUiState.Content((0..9).map { row ->
+        HomeSection.Videos(
+            id = "author:blog$row", title = "Автор $row",
+            items = (0..7).map { VideoItem("$row.$it", "blog$row", "Видео $row.$it", "Автор $row", null) },
+            author = AuthorItem("blog$row", "Автор $row", null),
         )
     })
 }

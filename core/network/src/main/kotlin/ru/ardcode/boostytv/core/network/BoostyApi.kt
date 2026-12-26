@@ -2,12 +2,14 @@ package ru.ardcode.boostytv.core.network
 
 import ru.ardcode.boostytv.core.network.dto.BlogTagDto
 import ru.ardcode.boostytv.core.network.dto.BlogDto
+import ru.ardcode.boostytv.core.network.dto.LiveStreamDto
 import ru.ardcode.boostytv.core.network.dto.PagedResponse
 import ru.ardcode.boostytv.core.network.dto.PostDto
 import ru.ardcode.boostytv.core.network.dto.SubscriptionLevelDto
 import ru.ardcode.boostytv.core.network.dto.TokenResponseDto
 import ru.ardcode.boostytv.core.network.dto.PhoneCodeResponseDto
 import ru.ardcode.boostytv.core.network.dto.UserSubscriptionDto
+import retrofit2.Response
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
@@ -58,6 +60,13 @@ interface BoostyApi {
         @Path("blog") blog: String,
         @Query("show_free_level") showFreeLevel: Boolean = true,
     ): PagedResponse<SubscriptionLevelDto>
+
+    /**
+     * VERIFIED 2026-12-26 -- works without auth. 204 with no body when the
+     * author has no broadcast, hence the wrapper: a bare DTO cannot be absent.
+     */
+    @GET("v1/blog/{blog}/video_stream")
+    suspend fun getLiveStream(@Path("blog") blog: String): Response<LiveStreamDto>
 
     /** VERIFIED to exist -- returns 401 without a token. The "my channels" list. */
     @GET("v1/user/subscriptions")
