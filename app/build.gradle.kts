@@ -14,8 +14,8 @@ android {
         applicationId = "ru.ardcode.boostytv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.07"
+        versionCode = 8
+        versionName = "0.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
