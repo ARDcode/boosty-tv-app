@@ -2,6 +2,7 @@ package ru.ardcode.boostytv.core.auth.pairing
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -26,80 +27,94 @@ class LanAddress(private val context: Context) {
     }
 
     fun find(): Result {
-        // ConnectivityManager first: it reports the address of the network
-        // Android is actually routing through, which is the one a phone on the
-        // same Wi-Fi will reach. Interface enumeration cannot tell an active
-        // network from a stale one.
-        fromActiveNetwork()?.let {
-            Log.d(TAG, "Pairing will advertise $it (active network)")
-            return Result.Found(it, "active network")
-        }
-
         val observed = mutableListOf<String>()
-        val fromInterfaces = fromInterfaces(observed)
-        if (fromInterfaces != null) {
-            Log.d(TAG, "Pairing will advertise $fromInterfaces (interface scan)")
-            return Result.Found(fromInterfaces, "interface scan")
+        val chosen = chooseAddress(fromNetworks(observed)) ?: chooseAddress(fromInterfaces(observed))
+        if (chosen != null) {
+            Log.d(TAG, "Pairing will advertise ${chosen.ip} (${chosen.interfaceName}) of $observed")
+            return Result.Found(chosen.ip, chosen.interfaceName)
         }
-
         val detail = if (observed.isEmpty()) {
             "No network interfaces reported any address."
         } else {
-            "Found only: ${observed.joinToString(", ")}"
+            "Found only: ${observed.distinct().joinToString(", ")}"
         }
         Log.w(TAG, "No usable IPv4 address. $detail")
         return Result.NotFound(detail)
     }
 
-    private fun fromActiveNetwork(): String? = runCatching {
+    /**
+     * Every network Android is connected to, not just the active one: while a
+     * VPN is on, the active network is the VPN, and its address exists only
+     * inside this TV. Apps that unblock a site or filter ads are VPNs too.
+     */
+    @Suppress("DEPRECATION") // The replacement is a callback; one look is enough here.
+    private fun fromNetworks(observed: MutableList<String>): List<Candidate> = runCatching {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return@runCatching null
-        val network = manager.activeNetwork ?: return@runCatching null
-        val properties = manager.getLinkProperties(network) ?: return@runCatching null
-
-        properties.linkAddresses
-            .map { it.address }
-            .firstOrNull { it.isUsableIpv4() }
-            ?.hostAddress
+            ?: return@runCatching emptyList()
+        val active = manager.activeNetwork
+        manager.allNetworks.flatMap { network ->
+            val properties = manager.getLinkProperties(network) ?: return@flatMap emptyList()
+            val capabilities = manager.getNetworkCapabilities(network)
+            val name = properties.interfaceName.orEmpty()
+            val isLocal = capabilities != null &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            properties.linkAddresses.map { it.address }.onEach { observed += "$name=${it.hostAddress}" }
+                .filter { isLocal && it.isUsableIpv4() }
+                .map { address -> Candidate(name, address.hostAddress.orEmpty(), address.isSiteLocalAddress,
+                    isActive = network == active, hasGateway = properties.routes.any { it.isDefaultRoute }) }
+        }
     }.getOrElse {
         Log.d(TAG, "ConnectivityManager lookup failed; falling back to interface scan", it)
-        null
+        emptyList()
     }
 
-    private fun fromInterfaces(observed: MutableList<String>): String? = runCatching {
-        val interfaces = NetworkInterface.getNetworkInterfaces()
-            ?: return@runCatching null // Documented to return null on some devices.
-
-        val usable = mutableListOf<Pair<String, InetAddress>>()
-
-        for (iface in interfaces.toList()) {
-            if (!iface.isUp || iface.isLoopback) continue
-            for (address in iface.inetAddresses.toList()) {
-                observed += "${iface.name}=${address.hostAddress}"
-                // Checked with a plain predicate. filterIsInstance<Pair<_, Inet4Address>>()
-                // was the original bug here: generic arguments are erased, so it
-                // matched every pair and the later cast blew up on IPv6.
-                if (address.isUsableIpv4()) usable += iface.name to address
+    private fun fromInterfaces(observed: MutableList<String>): List<Candidate> = runCatching {
+        // Documented to return null on some devices.
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { iface ->
+                // A plain predicate rather than filterIsInstance<Pair<_, Inet4Address>>():
+                // generic arguments are erased, so that matched IPv6 as well.
+                iface.inetAddresses.toList().onEach { observed += "${iface.name}=${it.hostAddress}" }
+                    .filter { it.isUsableIpv4() && !iface.isPointToPoint }
+                    .map { Candidate(iface.name, it.hostAddress.orEmpty(), it.isSiteLocalAddress) }
             }
-        }
-
-        // Prefer a private-range address, but accept anything routable --
-        // a TV behind carrier-grade NAT (100.64.x) is still reachable from a
-        // phone on the same network.
-        val chosen = usable.firstOrNull { (_, address) -> address.isSiteLocalAddress }
-            ?: usable.firstOrNull()
-
-        chosen?.second?.hostAddress
     }.getOrElse {
         Log.w(TAG, "Could not enumerate network interfaces", it)
-        null
+        emptyList()
     }
 
     private fun InetAddress.isUsableIpv4(): Boolean =
         this is Inet4Address && !isLoopbackAddress && !isLinkLocalAddress && !isAnyLocalAddress
 
+    internal data class Candidate(
+        val interfaceName: String,
+        val ip: String,
+        val isPrivate: Boolean = true,
+        val isActive: Boolean = false,
+        val hasGateway: Boolean = false,
+    )
+
     companion object {
         private const val TAG = "LanAddress"
+
+        /** Tunnels and mobile data: nobody on the home network can reach them. */
+        private val UNREACHABLE = Regex("^(tun|tap|ppp|wg|ipsec|xfrm|rmnet|ccmni|clat|v4-|dummy).*")
+
+        /**
+         * The address a phone on the home network is most likely to reach. One
+         * behind a router wins over Wi-Fi Direct, which TVs keep up for remotes
+         * and screen sharing. An address outside the private ranges is still
+         * accepted: some providers hand out 100.64.x to the whole home.
+         */
+        internal fun chooseAddress(candidates: List<Candidate>): Candidate? = candidates
+            .filterNot { UNREACHABLE.matches(it.interfaceName) }
+            .sortedWith(compareByDescending<Candidate> { it.isActive }
+                .thenByDescending { it.hasGateway }
+                .thenBy { it.interfaceName.startsWith("p2p") }
+                .thenByDescending { it.isPrivate })
+            .firstOrNull()
 
         /**
          * A free TCP port. Bind-then-release, because the QR must be rendered

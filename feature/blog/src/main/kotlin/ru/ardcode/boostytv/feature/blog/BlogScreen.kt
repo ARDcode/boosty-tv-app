@@ -3,6 +3,7 @@ package ru.ardcode.boostytv.feature.blog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -22,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -36,7 +36,6 @@ import androidx.tv.material3.MaterialTheme
 import ru.ardcode.boostytv.core.domain.userMessage
 import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.LiveStream
-import ru.ardcode.boostytv.core.ui.component.CoverBanner
 import ru.ardcode.boostytv.core.ui.component.EmptyState
 import ru.ardcode.boostytv.core.ui.component.ErrorState
 import ru.ardcode.boostytv.core.ui.component.PinFocusToStart
@@ -54,13 +53,13 @@ private const val COLUMNS = 4
 private const val GRID = "grid"
 private val Spacing = 18.dp
 private val RowGap = 24.dp
+private val FilterGap = 14.dp
 /**
  * Where the first row of videos lies under the header and filters. Every
  * focused row is kept there: the author stays visible until the first Down,
  * and afterwards the previous row is visible in the same place.
  */
-private val FirstRowTop = Overscan.Vertical + BlogHeaderHeight + RowGap + FilterBarHeight + RowGap
-private val CoverMaxHeight = 200.dp
+private fun firstRowTop(blog: Blog?) = Overscan.Vertical + blogHeaderHeight(blog) + FilterGap + FilterBarHeight + RowGap
 
 @Composable
 fun BlogScreen(
@@ -150,13 +149,7 @@ private fun BlogGrid(
     }
     LaunchedEffect(filters) { if (memory.pending == null && memory.current != null) gridState.scrollToItem(0) }
 
-    CoverBanner(blog?.coverUrl, CoverMaxHeight, Modifier.graphicsLayer {
-        // The cover leaves with the header instead of staying behind the grid.
-        translationY = if (gridState.firstVisibleItemIndex == 0) -gridState.firstVisibleItemScrollOffset.toFloat()
-            else -size.height
-    })
-
-    PinFocusToStart(FirstRowTop) {
+    PinFocusToStart(firstRowTop(blog)) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(COLUMNS),
@@ -167,8 +160,12 @@ private fun BlogGrid(
         ) {
             // The header scrolls with the videos, leaving the entire TV viewport
             // available to the grid when navigating down with the remote.
-            wide("header") { BlogHeader(blog, blogUrl, isLive = stream != null) }
-            wide("filters") { BlogFilterBar(filters, hasVideos && refresh is LoadState.Loading, onOpenPanel, onReset, searchFocus, tagsFocus) }
+            wide("header") {
+                Column(verticalArrangement = Arrangement.spacedBy(FilterGap)) {
+                    BlogHeader(blog, blogUrl, isLive = stream != null)
+                    BlogFilterBar(filters, hasVideos && refresh is LoadState.Loading, onOpenPanel, onReset, searchFocus, tagsFocus)
+                }
+            }
 
             if (refresh is LoadState.Error) wide("refresh_error") {
                 ErrorState(title = "Не удалось загрузить видео", detail = refresh.error.userMessage(),

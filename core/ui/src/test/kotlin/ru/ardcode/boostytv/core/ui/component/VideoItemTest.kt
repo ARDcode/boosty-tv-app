@@ -29,13 +29,6 @@ class VideoItemTest {
         assert(published(at(2025, Calendar.AUGUST, 30, 12)).endsWith("2025"))
     }
 
-    @Test fun `remaining time is rounded down to whole minutes`() {
-        assertEquals("Осталось 12 мин", formatRemaining(0, 12 * 60_000L + 59_000))
-        assertEquals("Осталось 1 ч 5 мин", formatRemaining(60_000, 66 * 60_000L))
-        assertEquals("Осталось меньше минуты", formatRemaining(90_000, 100_000))
-        assertEquals("", formatRemaining(90_000, 0))
-    }
-
     @Test fun `locked posts are marked`() =
         assertEquals(VideoItem.State.Locked, post("x", access = false).toVideoItem().state)
 }

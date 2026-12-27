@@ -14,6 +14,8 @@ data class WatchedVideo(
     val durationMs: Long,
     /** Unix epoch milliseconds of the last checkpoint. */
     val watchedAt: Long,
+    /** Unix epoch seconds, as in the post; 0 when unknown. */
+    val publishedAt: Long = 0,
 ) {
     /** 0..1, or 0 when the duration is unknown. */
     val fraction: Float

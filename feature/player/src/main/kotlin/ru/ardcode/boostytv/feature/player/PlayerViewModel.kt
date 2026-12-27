@@ -129,6 +129,7 @@ class PlayerViewModel @Inject constructor(
             postId = postId, videoId = resolvedVideoId, blogUrl = post.blogUrl.ifBlank { blogUrl },
             title = post.displayTitle, blogTitle = post.blogTitle, previewUrl = post.thumbnailUrl,
             positionMs = startMs, durationMs = video.duration * 1000L, watchedAt = 0,
+            publishedAt = post.publishedAt,
         ))
         currentCoroutineContext().ensureActive()
 

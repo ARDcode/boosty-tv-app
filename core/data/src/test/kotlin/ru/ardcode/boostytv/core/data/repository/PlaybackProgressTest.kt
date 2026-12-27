@@ -17,7 +17,7 @@ class PlaybackProgressTest {
     private var clock = 0L
     private val repository = SharedPreferencesPlaybackProgressRepository(prefs(positions), prefs(details)) { ++clock }
 
-    private fun video(id: String) = WatchedVideo(id, "v$id", "blog", "Видео \"$id\"", "Автор", null, 0, 600_000, 0)
+    private fun video(id: String) = WatchedVideo(id, "v$id", "blog", "Видео \"$id\"", "Автор", null, 0, 600_000, 0, publishedAt = 1_700_000_000)
 
     @Test fun `a video appears after a real checkpoint, newest first, and leaves when finished`() = runBlocking {
         repository.remember(video("a"))
@@ -31,6 +31,7 @@ class PlaybackProgressTest {
         assertEquals(listOf("a", "b"), list.map { it.postId })
         assertEquals("Видео \"a\"", list.first().title)
         assertEquals(0.2f, list.first().fraction, 0.001f)
+        assertEquals(1_700_000_000, list.first().publishedAt)
 
         repository.save("a", "va", 590_000, 600_000)
         assertEquals(listOf("b"), repository.unfinished.first().map { it.postId })

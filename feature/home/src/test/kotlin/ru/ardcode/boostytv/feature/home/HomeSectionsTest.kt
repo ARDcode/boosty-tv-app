@@ -1,6 +1,7 @@
 package ru.ardcode.boostytv.feature.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.ardcode.boostytv.core.domain.repository.WatchedVideo
 import ru.ardcode.boostytv.core.domain.usecase.BlogPosts
@@ -22,8 +23,16 @@ class HomeSectionsTest {
         assertEquals(listOf("continue", "latest", "authors", "author:a"), sections.map { it.id })
         sections.filterIsInstance<HomeSection.Videos>().forEach {
             assertEquals(0.5f, it.items.first().progress, 0f)
-            assertEquals("Осталось 5 мин", it.items.first().remaining)
         }
+    }
+
+    @Test fun `a started video is dated by its record, or by the feed when the record is old`() {
+        val feed = HomeFeed(true, listOf(BlogPosts(blog("a"), listOf(post("1").copy(publishedAt = 1_600_000_000)))),
+            authors = listOf(blog("a")))
+        fun date(video: WatchedVideo) = (homeSections(feed, listOf(video)).first() as HomeSection.Videos).items.single().date
+        assertTrue(date(watched).endsWith("2020"))
+        assertTrue(date(watched.copy(publishedAt = 1_700_000_000)).endsWith("2023"))
+        assertEquals("", date(watched.copy(postId = "not in the feed")))
     }
 
     @Test fun `optional rows are left out when they have nothing to say`() {

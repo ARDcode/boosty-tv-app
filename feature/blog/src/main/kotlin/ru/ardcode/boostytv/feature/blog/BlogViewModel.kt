@@ -16,7 +16,6 @@ import ru.ardcode.boostytv.core.domain.repository.LiveRepository
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
 import ru.ardcode.boostytv.core.domain.userMessage
 import ru.ardcode.boostytv.core.ui.component.VideoItem
-import ru.ardcode.boostytv.core.ui.component.formatRemaining
 import ru.ardcode.boostytv.core.ui.component.toVideoItem
 import ru.ardcode.boostytv.core.ui.paging.CursorPagingSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -104,7 +103,7 @@ class BlogViewModel @Inject constructor(
         .combine(watched) { page, watched ->
             page.map { item ->
                 val video = watched[item.postId] ?: return@map item
-                item.copy(progress = video.fraction, remaining = formatRemaining(video.positionMs, video.durationMs))
+                item.copy(progress = video.fraction)
             }
         }
         .cachedIn(viewModelScope)

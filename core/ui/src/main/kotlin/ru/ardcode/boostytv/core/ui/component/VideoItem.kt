@@ -25,8 +25,6 @@ data class VideoItem(
     val date: String = "",
     /** 0..1 of the video already watched on this TV. */
     val progress: Float = 0f,
-    /** "Осталось 12 мин", only for a video that was started. */
-    val remaining: String = "",
     val isPinned: Boolean = false,
     /** A broadcast on air now rather than a recording. */
     val live: Live? = null,
@@ -69,7 +67,7 @@ fun counted(count: Int, one: String, few: String, many: String): String? {
 private fun formatMinutes(minutes: Long): String =
     if (minutes < 60) "$minutes мин" else "${minutes / 60} ч ${minutes % 60} мин"
 
-fun Post.toVideoItem(progress: Float = 0f, remaining: String = "", now: Long = System.currentTimeMillis()) = VideoItem(
+fun Post.toVideoItem(progress: Float = 0f, now: Long = System.currentTimeMillis()) = VideoItem(
     postId = id,
     blogUrl = blogUrl,
     title = displayTitle,
@@ -83,7 +81,6 @@ fun Post.toVideoItem(progress: Float = 0f, remaining: String = "", now: Long = S
     duration = primaryVideo?.duration?.formatDuration().orEmpty(),
     date = formatPublished(publishedAt, now),
     progress = progress,
-    remaining = remaining,
     isPinned = isPinned,
 )
 
@@ -105,16 +102,8 @@ fun Int.formatDuration(): String {
     else "%d:%02d".format(Locale.ROOT, minutes, seconds)
 }
 
-fun formatRemaining(positionMs: Long, durationMs: Long): String {
-    val minutes = ((durationMs - positionMs) / 60_000).toInt()
-    return when {
-        durationMs <= 0 -> ""
-        minutes < 1 -> "Осталось меньше минуты"
-        else -> "Осталось " + formatMinutes(minutes.toLong())
-    }
-}
-
-internal fun formatPublished(epochSeconds: Long, now: Long): String {
+/** Empty when [epochSeconds] is unknown. */
+fun formatPublished(epochSeconds: Long, now: Long): String {
     if (epochSeconds <= 0) return ""
     val date = Calendar.getInstance().apply { timeInMillis = epochSeconds * 1000L }
     val today = Calendar.getInstance().apply { timeInMillis = now }

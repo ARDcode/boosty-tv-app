@@ -92,7 +92,8 @@ fun QrPairingContent(url: String, onBack: (() -> Unit)? = null) {
                         Text(url, style = MaterialTheme.typography.titleLarge, color = colors.primary)
                     }
                     StatusChip("Телефон и ТВ — в одной сети")
-                    Text("Код работает, пока открыт этот экран.",
+                    Text("Страница не открывается? Проверьте, что телефон в том же Wi-Fi, а не в гостевом, " +
+                        "и что VPN выключен на телефоне и на ТВ. Или войдите по номеру телефона.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }

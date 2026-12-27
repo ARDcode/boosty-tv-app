@@ -18,6 +18,7 @@ internal fun WatchedVideo.encode(): String = buildJsonObject {
     put("previewUrl", previewUrl)
     put("durationMs", durationMs)
     put("watchedAt", watchedAt)
+    put("publishedAt", publishedAt)
 }.toString()
 
 /** Null for anything unreadable: a damaged entry only loses its own card. */
@@ -35,5 +36,6 @@ internal fun decodeWatchedVideo(raw: String): WatchedVideo? = runCatching {
         positionMs = 0,
         durationMs = number("durationMs"),
         watchedAt = number("watchedAt"),
+        publishedAt = number("publishedAt"),
     )
 }.getOrNull()

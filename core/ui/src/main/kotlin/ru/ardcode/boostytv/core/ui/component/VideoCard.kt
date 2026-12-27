@@ -49,7 +49,9 @@ private val ThumbnailShape = RoundedCornerShape(12.dp)
 val VideoCardWidth = 208.dp
 
 /**
- * The picture carries the focus frame; the text sits on the page below it.
+ * The picture carries the focus frame; the title and the date sit on the page
+ * below it. A broadcast has no date: it says whose it is ([showAuthor]) and for
+ * how long it has been on air.
  * [width] is also the size the thumbnail is downloaded for.
  */
 @Composable
@@ -92,14 +94,9 @@ fun VideoCard(
                 Text(item.title, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
                     color = if (focused) colors.onSurface else colors.onSurface.copy(alpha = 0.82f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val detail = when {
-                    item.live != null -> listOf(if (showAuthor) item.author else "", item.live.elapsed)
+                val detail = if (item.live == null) item.date
+                    else listOf(if (showAuthor) item.author else "", item.live.elapsed)
                         .filter { it.isNotEmpty() }.joinToString(" · ")
-                    item.remaining.isNotEmpty() -> item.remaining
-                    showAuthor && item.date.isNotEmpty() -> "${item.author} · ${item.date}"
-                    showAuthor -> item.author
-                    else -> item.date
-                }
                 Text(detail, fontSize = 12.sp, lineHeight = 16.sp, color = colors.onSurfaceVariant.copy(alpha = 0.8f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

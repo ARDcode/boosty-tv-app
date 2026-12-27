@@ -8,7 +8,7 @@ import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.model.Post
 import ru.ardcode.boostytv.core.ui.component.VideoItem
 import ru.ardcode.boostytv.core.ui.component.formatDuration
-import ru.ardcode.boostytv.core.ui.component.formatRemaining
+import ru.ardcode.boostytv.core.ui.component.formatPublished
 import ru.ardcode.boostytv.core.ui.component.toVideoItem
 
 enum class RefreshState { Idle, Running, Failed }
@@ -59,15 +59,13 @@ internal fun homeSections(
         add(HomeSection.Videos(LIVE_SECTION, "Сейчас в эфире", lives.map { it.toVideoItem(names[it.blogUrl] ?: it.blogUrl) }))
     }
     val watched = unfinished.associateBy { it.postId }
-    fun List<Post>.items() = map { post ->
-        val progress = watched[post.id]
-        post.toVideoItem(
-            progress = progress?.fraction ?: 0f,
-            remaining = progress?.let { formatRemaining(it.positionMs, it.durationMs) }.orEmpty(),
-        )
+    fun List<Post>.items() = map { it.toVideoItem(progress = watched[it.id]?.fraction ?: 0f) }
+    if (unfinished.isNotEmpty()) {
+        // Videos started in 0.7.2 and earlier were stored without a date.
+        val dates = (feed.latest + feed.rows.flatMap { it.posts }).associate { it.id to it.publishedAt }
+        add(HomeSection.Videos("continue", "Продолжить просмотр", unfinished.distinctBy { it.postId }
+            .map { it.toVideoItem(publishedAt = it.publishedAt.takeIf { date -> date > 0 } ?: dates[it.postId] ?: 0) }))
     }
-    if (unfinished.isNotEmpty()) add(HomeSection.Videos("continue", "Продолжить просмотр",
-        unfinished.distinctBy { it.postId }.map { it.toVideoItem() }))
     if (feed.latest.isNotEmpty()) add(HomeSection.Videos("latest", "Новое", feed.latest.items()))
     // With a single author this row would only repeat the one below it.
     if (feed.authors.size > 1) add(HomeSection.Authors(feed.authors.map { it.item() }.sortedByDescending { it.isLive }))
@@ -77,13 +75,13 @@ internal fun homeSections(
     }
 }
 
-private fun WatchedVideo.toVideoItem() = VideoItem(
+private fun WatchedVideo.toVideoItem(publishedAt: Long) = VideoItem(
     postId = postId,
     blogUrl = blogUrl,
     title = title.ifBlank { "Без названия" },
     author = blogTitle,
     imageUrl = previewUrl,
     duration = (durationMs / 1000).toInt().formatDuration(),
+    date = formatPublished(publishedAt, System.currentTimeMillis()),
     progress = fraction,
-    remaining = formatRemaining(positionMs, durationMs),
 )

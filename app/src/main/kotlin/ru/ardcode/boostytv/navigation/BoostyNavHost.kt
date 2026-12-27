@@ -19,6 +19,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ru.ardcode.boostytv.core.model.AuthState
@@ -29,6 +30,7 @@ import ru.ardcode.boostytv.feature.pairing.AuthLandingScreen
 import ru.ardcode.boostytv.feature.pairing.QrPairingScreen
 import ru.ardcode.boostytv.feature.pairing.PhoneLoginScreen
 import ru.ardcode.boostytv.feature.player.PlayerScreen
+import ru.ardcode.boostytv.feature.update.UpdatePrompt
 import android.net.Uri
 
 object Routes {
@@ -135,6 +137,9 @@ fun BoostyNavHost(
 
         playerDestination()
     }
+
+    val page by navController.currentBackStackEntryAsState()
+    UpdatePrompt(enabled = page?.destination?.route.let { it == Routes.HOME || it == Routes.AUTH })
 }
 
 /**

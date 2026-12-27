@@ -29,7 +29,7 @@ internal fun HeroText(item: () -> VideoItem?, modifier: Modifier = Modifier) {
         Text(video.title, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         val details = listOf(
-            video.date, video.duration, video.remaining,
+            video.date, video.duration,
             video.live?.elapsed.orEmpty().replaceFirstChar { it.uppercase() }, video.live?.viewers.orEmpty(),
             when (video.state) {
                 VideoItem.State.Locked -> "Доступно по подписке"
