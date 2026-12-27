@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -20,7 +18,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -39,7 +36,7 @@ import androidx.tv.material3.MaterialTheme
 import ru.ardcode.boostytv.core.domain.userMessage
 import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.LiveStream
-import ru.ardcode.boostytv.core.ui.component.Backdrop
+import ru.ardcode.boostytv.core.ui.component.CoverBanner
 import ru.ardcode.boostytv.core.ui.component.EmptyState
 import ru.ardcode.boostytv.core.ui.component.ErrorState
 import ru.ardcode.boostytv.core.ui.component.PinFocusToStart
@@ -63,8 +60,7 @@ private val RowGap = 24.dp
  * and afterwards the previous row is visible in the same place.
  */
 private val FirstRowTop = Overscan.Vertical + BlogHeaderHeight + RowGap + FilterBarHeight + RowGap
-private val CoverWidth = 620.dp
-private val CoverHeight = 300.dp
+private val CoverMaxHeight = 200.dp
 
 @Composable
 fun BlogScreen(
@@ -154,13 +150,11 @@ private fun BlogGrid(
     }
     LaunchedEffect(filters) { if (memory.pending == null && memory.current != null) gridState.scrollToItem(0) }
 
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
-        Backdrop(blog?.coverUrl, CoverWidth, Modifier.width(CoverWidth).height(CoverHeight).graphicsLayer {
-            // The cover leaves with the header instead of staying behind the grid.
-            translationY = if (gridState.firstVisibleItemIndex == 0) -gridState.firstVisibleItemScrollOffset.toFloat()
-                else -size.height
-        }, settleMillis = 0)
-    }
+    CoverBanner(blog?.coverUrl, CoverMaxHeight, Modifier.graphicsLayer {
+        // The cover leaves with the header instead of staying behind the grid.
+        translationY = if (gridState.firstVisibleItemIndex == 0) -gridState.firstVisibleItemScrollOffset.toFloat()
+            else -size.height
+    })
 
     PinFocusToStart(FirstRowTop) {
         LazyVerticalGrid(

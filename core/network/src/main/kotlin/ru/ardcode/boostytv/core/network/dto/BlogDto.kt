@@ -22,6 +22,8 @@ data class OwnerDto(
     val name: String = "",
     val avatarUrl: String? = null,
     val hasAvatar: Boolean = false,
+    /** Present on a post's `user`; the feed names the author only here. */
+    val blogUrl: String = "",
 )
 
 @Serializable

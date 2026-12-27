@@ -19,12 +19,16 @@ class GetHomeFeedTest {
     private fun blog(id: String) = Blog(id, id, id, null, null, 0, 0, true, false, null)
     private fun post(id: String) = Post(id, 0, id, id, id, 0, true, false, false, false, null, emptyList(), emptyList())
 
-    private fun loader(count: Int, fetch: suspend (String) -> List<Post>): GetHomeFeed {
+    private fun loader(
+        count: Int,
+        feed: suspend (String?) -> Page<Post> = { error("unused") },
+        fetch: suspend (String) -> List<Post>,
+    ): GetHomeFeed {
         val feeds = object : FeedRepository {
             override suspend fun subscriptions(limit: Int) = (1..count).map {
                 Subscription(blog(it.toString()), null, null)
             }
-            override suspend fun feedPage(cursor: String?): Page<Post> = error("unused")
+            override suspend fun feedPage(cursor: String?): Page<Post> = feed(cursor)
         }
         val blogs = object : BlogRepository {
             override suspend fun recentPosts(blogUrl: String, limit: Int) = fetch(blogUrl)
@@ -82,5 +86,13 @@ class GetHomeFeedTest {
         assertEquals(listOf(listOf("1"), listOf("1", "2"), listOf("1", "2", "4")),
             emissions.map { feed -> feed.rows.map { it.blog.url } })
         assertEquals(listOf(false, false, true), emissions.map { it.isComplete })
+    }
+
+    @Test fun `newest videos are gathered over pages and survive a failure of the next one`() = runTest {
+        fun page(ids: IntRange, next: String?) = Page(ids.map { post("v$it") }, next, next == null)
+        val two = loader(1, feed = { if (it == null) page(1..3, "next") else page(3..5, "more") }) { listOf(post(it)) }()
+        assertEquals((1..5).map { "v$it" }, two.latest.map { it.id })
+        val broken = loader(1, feed = { if (it == null) page(1..3, "next") else throw IOException() }) { listOf(post(it)) }()
+        assertEquals(3, broken.latest.size)
     }
 }

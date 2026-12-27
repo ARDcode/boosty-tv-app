@@ -7,7 +7,7 @@ class ImageUrlsTest {
     @Test fun `boosty pictures are requested at the next step above the drawn width`() {
         assertEquals("https://images.boosty.to/image/a?change_time=1&mw=480",
             sizedImageUrl("https://images.boosty.to/image/a?change_time=1", 416))
-        assertEquals("https://images.boosty.to/image/a?mw=1280", sizedImageUrl("https://images.boosty.to/image/a", 4000))
+        assertEquals("https://images.boosty.to/image/a?mw=2560", sizedImageUrl("https://images.boosty.to/image/a", 4000))
     }
 
     @Test fun `signed and already sized addresses are left alone`() {

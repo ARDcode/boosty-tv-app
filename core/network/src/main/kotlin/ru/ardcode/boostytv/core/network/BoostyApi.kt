@@ -2,6 +2,7 @@ package ru.ardcode.boostytv.core.network
 
 import ru.ardcode.boostytv.core.network.dto.BlogTagDto
 import ru.ardcode.boostytv.core.network.dto.BlogDto
+import ru.ardcode.boostytv.core.network.dto.FeedResponse
 import ru.ardcode.boostytv.core.network.dto.LiveStreamDto
 import ru.ardcode.boostytv.core.network.dto.PagedResponse
 import ru.ardcode.boostytv.core.network.dto.PostDto
@@ -76,13 +77,13 @@ interface BoostyApi {
         @Query("with_follow") withFollow: Boolean = true,
     ): PagedResponse<UserSubscriptionDto>
 
-    /** VERIFIED to exist -- returns 401 without a token. The subscriptions feed. */
+    /** VERIFIED with an account on 2026-12-27. The subscriptions feed; note its own envelope. */
     @GET("v1/feed/post/")
     suspend fun getFeed(
         @Query("limit") limit: Int = DEFAULT_PAGE_SIZE,
         @Query("offset") offset: String? = null,
         @Query("only_allowed") onlyAllowed: Boolean = true,
-    ): PagedResponse<PostDto>
+    ): FeedResponse
 
     /** Verified against Boosty's own web client on 2026-10-19. */
     @FormUrlEncoded

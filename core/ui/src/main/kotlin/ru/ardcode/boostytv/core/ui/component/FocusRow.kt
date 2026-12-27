@@ -111,6 +111,11 @@ fun <T> FocusRow(
                             val firstIsThere = state.layoutInfo.visibleItemsInfo.firstOrNull()?.index == 0
                             if (vertical && firstIsThere) first else FocusRequester.Default
                         }
+                        // Past the last card the nearest thing to the right is "sign out".
+                        exit = { direction ->
+                            if (direction == FocusDirection.Left || direction == FocusDirection.Right) FocusRequester.Cancel
+                            else FocusRequester.Default
+                        }
                     }
                     .focusGroup(),
             ) {

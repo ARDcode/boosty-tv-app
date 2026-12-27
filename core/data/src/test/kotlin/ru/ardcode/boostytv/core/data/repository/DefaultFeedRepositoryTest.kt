@@ -1,6 +1,7 @@
 package ru.ardcode.boostytv.core.data.repository
 
 import ru.ardcode.boostytv.core.network.BoostyApi
+import ru.ardcode.boostytv.core.network.dto.FeedResponse
 import ru.ardcode.boostytv.core.network.dto.PagedResponse
 import ru.ardcode.boostytv.core.network.dto.UserSubscriptionDto
 import io.mockk.coEvery
@@ -33,5 +34,19 @@ class DefaultFeedRepositoryTest {
         coEvery { api.getSubscriptions(limit = 100, offset = any()) } returns page(listOf("a"), "same")
         repository.subscriptions(100)
         Unit
+    }
+
+    /** Field layout of a real answer from 2026-12-27; the values are made up. */
+    @Test fun `the feed is read from its own envelope and names authors by user`() = runTest {
+        coEvery { api.getFeed(any(), any(), any()) } returns json.decodeFromString<FeedResponse>("""
+            {"data":{"counters":{"newNotAllowedPosts":0},"blogs":[{"blogUrl":"author","isSubscribed":true}],"posts":[
+              {"id":"text","title":"Без видео","hasAccess":true,"user":{"blogUrl":"author","name":"Автор"},"data":[{"type":"text","content":"x"}]},
+              {"id":"video","title":"С видео","hasAccess":true,"publishTime":5,"user":{"id":1,"blogUrl":"author","name":"Автор"},
+               "data":[{"type":"ok_video","id":"v","duration":60,"playerUrls":[{"type":"hls","url":"https://x/v.m3u8"}]}]}]},
+             "extra":{"offset":"5:1","isLast":false}}""")
+        val page = repository.feedPage(null)
+        assertEquals("5:1", page.nextCursor)
+        val post = page.items.single()
+        assertEquals(listOf("video", "author", "Автор"), listOf(post.id, post.blogUrl, post.blogTitle))
     }
 }

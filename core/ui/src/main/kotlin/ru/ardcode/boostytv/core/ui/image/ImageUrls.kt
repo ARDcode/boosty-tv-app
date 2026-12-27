@@ -1,7 +1,7 @@
 package ru.ardcode.boostytv.core.ui.image
 
 private const val RESIZING_HOST = "images.boosty.to"
-private val WIDTHS = intArrayOf(160, 320, 480, 640, 960, 1280)
+private val WIDTHS = intArrayOf(160, 320, 480, 640, 960, 1280, 1920, 2560)
 
 /**
  * Asks Boosty's image host for a picture no larger than it is drawn.

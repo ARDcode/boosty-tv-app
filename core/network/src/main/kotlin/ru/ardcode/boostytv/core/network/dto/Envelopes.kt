@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Every Boosty list endpoint answers with this shape.
+ * Every Boosty list endpoint but the feed answers with this shape.
  *
  * [PagingExtraDto.offset] is an opaque cursor string, not a number -- see the
  * note on that field.
@@ -14,6 +14,19 @@ data class PagedResponse<T>(
     val data: List<T> = emptyList(),
     val extra: PagingExtraDto = PagingExtraDto(),
 )
+
+/**
+ * The subscriptions feed alone wraps its posts once more, next to a list of
+ * the authors' access flags: `{data: {posts: [...], blogs: [...]}, extra}`.
+ */
+@Serializable
+data class FeedResponse(
+    val data: FeedDataDto = FeedDataDto(),
+    val extra: PagingExtraDto = PagingExtraDto(),
+)
+
+@Serializable
+data class FeedDataDto(val posts: List<PostDto> = emptyList())
 
 @Serializable
 data class PagingExtraDto(

@@ -5,6 +5,7 @@ import ru.ardcode.boostytv.core.model.Page
 import ru.ardcode.boostytv.core.model.Post
 import ru.ardcode.boostytv.core.model.Subscription
 import ru.ardcode.boostytv.core.network.dto.BlogDto
+import ru.ardcode.boostytv.core.network.dto.FeedResponse
 import ru.ardcode.boostytv.core.network.dto.PagedResponse
 import ru.ardcode.boostytv.core.network.dto.PostDto
 import ru.ardcode.boostytv.core.network.dto.UserSubscriptionDto
@@ -41,7 +42,9 @@ fun PostDto.toDomain(json: Json, fallbackBlogUrl: String = ""): Post = Post(
     id = id,
     intId = intId,
     title = title,
-    blogUrl = blog?.blogUrl?.takeIf { it.isNotBlank() } ?: fallbackBlogUrl,
+    blogUrl = blog?.blogUrl?.takeIf { it.isNotBlank() }
+        ?: user?.blogUrl?.takeIf { it.isNotBlank() }
+        ?: fallbackBlogUrl,
     blogTitle = blog?.title?.takeIf { it.isNotBlank() }
         ?: blog?.owner?.name
         ?: user?.name.orEmpty(),
@@ -64,6 +67,9 @@ fun PagedResponse<PostDto>.toPostPage(json: Json, fallbackBlogUrl: String = ""):
         nextCursor = extra.offset?.takeIf { !extra.isLast && it.isNotBlank() },
         isLast = extra.isLast,
     )
+
+fun FeedResponse.toPostPage(json: Json): Page<Post> =
+    PagedResponse(data.posts, extra).toPostPage(json)
 
 fun PagedResponse<UserSubscriptionDto>.toSubscriptionPage(): Page<Subscription> =
     Page(

@@ -86,6 +86,8 @@ class HomeRowFocusTest {
         focused("Видео 0.0")
         repeat(8) { press { pressDPadRight() } }
         focused("Все видео")
+        press { pressDPadRight() }
+        focused("Все видео")
         press { pressDPadCenter() }
         compose.waitUntil(5_000) { opened == "blog0" to "" }
         device.pressBack()

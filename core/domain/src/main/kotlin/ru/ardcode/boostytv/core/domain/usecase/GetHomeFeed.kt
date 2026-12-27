@@ -41,18 +41,7 @@ class GetHomeFeed(
      * @param onAuthors called once the subscriptions are known, before any row.
      */
     fun stream(onAuthors: (List<Blog>) -> Unit = {}): Flow<HomeFeed> = channelFlow {
-        val latest = async {
-            // Optional: the page must not wait long, or fail, because of it.
-            withTimeoutOrNull(LATEST_TIMEOUT_MS) {
-                try {
-                    feeds.feedPage(null).items.distinctBy { it.id }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            }.orEmpty()
-        }
+        val latest = async { latestVideos() }
         val subscriptions = feeds.subscriptions()
         val authors = subscriptions.map { it.blog }
         onAuthors(authors)
@@ -95,8 +84,32 @@ class GetHomeFeed(
         }
     }
 
+    /** Optional: the page must not wait long, or fail, because of it. */
+    private suspend fun latestVideos(): List<Post> {
+        val found = mutableListOf<Post>()
+        withTimeoutOrNull(LATEST_TIMEOUT_MS) {
+            try {
+                var cursor: String? = null
+                // Text posts are skipped, so one page may hold only a few videos.
+                repeat(LATEST_PAGES) {
+                    val page = feeds.feedPage(cursor)
+                    found += page.items
+                    cursor = page.nextCursor
+                    if (found.size >= LATEST_ENOUGH || page.isLast || cursor == null) return@withTimeoutOrNull
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Whatever has arrived is still worth showing.
+            }
+        }
+        return found.distinctBy { it.id }
+    }
+
     private companion object {
         const val PARALLEL_REQUESTS = 4
         const val LATEST_TIMEOUT_MS = 4_000L
+        const val LATEST_PAGES = 2
+        const val LATEST_ENOUGH = 12
     }
 }
