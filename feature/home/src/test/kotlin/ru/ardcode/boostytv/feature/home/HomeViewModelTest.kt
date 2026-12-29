@@ -20,6 +20,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
+import ru.ardcode.boostytv.core.domain.repository.WatchHistory
 import ru.ardcode.boostytv.core.domain.usecase.BlogPosts
 import ru.ardcode.boostytv.core.domain.usecase.GetHomeFeed
 import ru.ardcode.boostytv.core.domain.usecase.GetLiveStreams
@@ -33,7 +34,9 @@ import java.io.IOException
 class HomeViewModelTest {
     private val feeds = mockk<GetHomeFeed>()
     private val lives = mockk<GetLiveStreams>()
-    private val progress = mockk<PlaybackProgressRepository> { every { unfinished } returns flowOf(emptyList()) }
+    private val progress = mockk<PlaybackProgressRepository> {
+        every { history } returns flowOf(WatchHistory())
+    }
     private val blog = Blog("a", "a", "a", null, null, 0, 0, true, false, null)
     private val post = Post("1", 0, "1", "a", "a", 0, true, false, false, false, null, emptyList(), emptyList())
     private val feed = HomeFeed(true, listOf(BlogPosts(blog, listOf(post))))

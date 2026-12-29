@@ -3,17 +3,22 @@ package ru.ardcode.boostytv.feature.player
 import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.domain.repository.LiveRepository
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
+import ru.ardcode.boostytv.core.domain.repository.WatchHistory
 import ru.ardcode.boostytv.core.model.ContentBlock
 import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.model.Post
 import ru.ardcode.boostytv.core.model.VideoSource
+import ru.ardcode.boostytv.core.model.ViewedHere
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -30,14 +35,16 @@ import org.junit.Test
 class PlayerViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val blogs = mockk<BlogRepository>()
-    private val progress = mockk<PlaybackProgressRepository>(relaxed = true)
+    private val progress = mockk<PlaybackProgressRepository>(relaxed = true) {
+        every { history } returns flowOf(WatchHistory(viewed = mapOf("seen" to ViewedHere(null, 0, 1))))
+    }
     private val lives = mockk<LiveRepository>()
 
     @Before fun setup() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
-    private fun post(id: String): Post {
-        val video = ContentBlock.Video("video-$id", null, null, 60, null, null, null, null, null,
+    private fun post(id: String, siteSeconds: Int? = null): Post {
+        val video = ContentBlock.Video("video-$id", null, null, 60, null, null, null, null, siteSeconds,
             listOf(VideoSource(VideoSource.Kind.Progressive, "https://cdn.example/$id.mp4", 5, "high")), true)
         return Post(id, 0, id, "blog", "Blog", 0, true, false, false, false, null, listOf(video), emptyList())
     }
@@ -71,7 +78,7 @@ class PlayerViewModelTest {
         model.load("blog", "new")
         advanceUntilIdle()
         coVerify { progress.save("old", "video-old", 20_000, 120_000) }
-        coVerify { progress.clear("old", "video-old") }
+        coVerify { progress.finish("old", "video-old") }
         coVerify(exactly = 0) { progress.save("new", any(), any(), any()) }
     }
 
@@ -87,9 +94,27 @@ class PlayerViewModelTest {
         model.onPlaybackEnded(disposed)
         advanceUntilIdle()
         coVerify { progress.save("old", "video-old", 25_000, 120_000) }
-        coVerify { progress.clear("old", "video-old") }
+        coVerify { progress.finish("old", "video-old") }
         coVerify(exactly = 0) { progress.save("new", any(), any(), any()) }
-        coVerify(exactly = 0) { progress.clear("new", any()) }
+        coVerify(exactly = 0) { progress.finish("new", any()) }
+    }
+
+    @Test fun `a video starts where the site stopped, unless this TV knows better`() = runTest(dispatcher) {
+        coEvery { blogs.post("blog", any()) } answers { post(secondArg(), siteSeconds = 30) }
+        coEvery { progress.resumePositionMs(any(), any()) } returns 0
+        coEvery { progress.resumePositionMs("started", any()) } returns 20_000
+        val model = PlayerViewModel(blogs, progress, lives)
+        val starts = listOf("new", "started", "seen").map {
+            model.load("blog", it)
+            advanceUntilIdle()
+            (model.state.value as PlayerUiState.Ready).startPositionMs
+        }
+        assertEquals(listOf(30_000L, 20_000L, 0L), starts)
+        // The repository compares the two before it is asked where to resume.
+        coVerifyOrder {
+            progress.remember(match { it.postId == "started" }, 30)
+            progress.resumePositionMs("started", "video-started")
+        }
     }
 
     @Test fun `cancelling a load does not produce a failure screen`() = runTest(dispatcher) {
@@ -114,7 +139,7 @@ class PlayerViewModelTest {
         model.onProgress(ready, 60_000, 600_000)
         model.onPlaybackEnded(ready)
         advanceUntilIdle()
-        coVerify(exactly = 0) { progress.remember(any()) }
+        coVerify(exactly = 0) { progress.remember(any(), any()) }
         coVerify(exactly = 0) { progress.save(any(), any(), any(), any()) }
 
         coEvery { lives.stream("blog") } returns stream.copy(hasAccess = false, sources = emptyList())

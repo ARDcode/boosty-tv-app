@@ -75,6 +75,51 @@ class BoostySocialOAuthTest {
     }
 
     @Test
+    fun `state for the app on this phone names a known provider and the local address`() {
+        val state = BoostySocialOAuth.appState(SocialProvider.GOOGLE, device, 41234, "nonce-1")
+        // Boosty's page stops at an unknown provider before it looks at the address.
+        assertEquals(
+            """{"unregId":"web:$device","providerCode":"google","redirectToLocalhost":"127.0.0.1:41234","nonce":"nonce-1"}""",
+            String(Base64.decode(state)!!, Charsets.UTF_8),
+        )
+        val params = query(BoostySocialOAuth.authorizeUrlWithState(SocialProvider.GOOGLE, state))
+        assertEquals(state, params["state"])
+        assertEquals("https://boosty.to/app/oauth_redirect", params["redirect_uri"])
+    }
+
+    @Test
+    fun `twitch uses boosty client and its code is not taken for a google one`() {
+        val state = BoostySocialOAuth.appState(SocialProvider.TWITCH, device, 41234, "nonce-1")
+        val url = BoostySocialOAuth.authorizeUrlWithState(SocialProvider.TWITCH, state)
+        assertTrue(url.startsWith("https://id.twitch.tv/oauth2/authorize?"))
+        val params = query(url)
+        assertEquals(BoostySocialOAuth.TWITCH_CLIENT_ID, params["client_id"])
+        assertEquals("user:read:email", params["scope"])
+        assertTrue(String(Base64.decode(state)!!, Charsets.UTF_8).contains(""""providerCode":"twitch""""))
+
+        val answer = "code=tw1tchc0de0123456789abcdef&scope=user%3Aread%3Aemail&state=${java.net.URLEncoder.encode(state, "UTF-8")}"
+        assertEquals(
+            BoostySocialOAuth.Parsed.Code(SocialCode(SocialProvider.TWITCH, "tw1tchc0de0123456789abcdef")),
+            BoostySocialOAuth.parseAppReturn(answer, state, SocialProvider.TWITCH),
+        )
+    }
+
+    @Test
+    fun `only the answer to this very attempt is read`() {
+        val state = BoostySocialOAuth.appState(SocialProvider.GOOGLE, device, 41234, "nonce-1")
+        val other = BoostySocialOAuth.appState(SocialProvider.GOOGLE, device, 41234, "nonce-2")
+        fun query(state: String) = "state=${java.net.URLEncoder.encode(state, "UTF-8")}&code=4%2F0AVG7fiQabcdefghijklmnop"
+        val code = SocialCode(SocialProvider.GOOGLE, "4/0AVG7fiQabcdefghijklmnop")
+
+        assertEquals(BoostySocialOAuth.Parsed.Code(code), BoostySocialOAuth.parseAppReturn(query(state), state, SocialProvider.GOOGLE))
+        assertEquals(BoostySocialOAuth.Parsed.NotRecognised, BoostySocialOAuth.parseAppReturn(query(other), state, SocialProvider.GOOGLE))
+        assertEquals(BoostySocialOAuth.Parsed.NotRecognised, BoostySocialOAuth.parseAppReturn("code=4%2F0AVG7fiQabcdefgh", state, SocialProvider.GOOGLE))
+        assertEquals(BoostySocialOAuth.Parsed.NotRecognised, BoostySocialOAuth.parseAppReturn("", state, SocialProvider.GOOGLE))
+        // What the phone sends on is what every TV version already reads.
+        assertEquals(BoostySocialOAuth.Parsed.Code(code), BoostySocialOAuth.parse(BoostySocialOAuth.redirectAddress(code)))
+    }
+
+    @Test
     fun `base64 round trips every padding length`() {
         for (size in 0..7) {
             val bytes = ByteArray(size) { (it * 37 + 200).toByte() }

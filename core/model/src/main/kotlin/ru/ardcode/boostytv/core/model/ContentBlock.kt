@@ -39,6 +39,17 @@ sealed interface ContentBlock {
         val isReady: Boolean,
     ) : ContentBlock {
         val hasPlayableSource: Boolean get() = sources.isNotEmpty()
+
+        /**
+         * Seen to the end on the site. Boosty has no flag for it, only [timeCode],
+         * and the site stores that once a minute, so it may stop short of the end.
+         */
+        val isFinished: Boolean
+            get() = timeCode != null && isFinished(timeCode * 1000L, duration * 1000L, marginMs = 90_000)
+
+        /** 0..1 of the video watched on the site, or 0 when unknown. */
+        val watchedFraction: Float
+            get() = if (timeCode != null && duration > 0) (timeCode.toFloat() / duration).coerceIn(0f, 1f) else 0f
     }
 
     data class Audio(
@@ -62,3 +73,10 @@ sealed interface ContentBlock {
 
     data class Unknown(val rawType: String) : ContentBlock
 }
+
+/**
+ * Whether a video stopped at [positionMs] has been seen: the last half a minute
+ * is goodbyes and credits. A short clip has only a tenth of its length to spare.
+ */
+fun isFinished(positionMs: Long, durationMs: Long, marginMs: Long = 30_000): Boolean =
+    durationMs > 0 && positionMs >= durationMs - minOf(marginMs, durationMs / 10)

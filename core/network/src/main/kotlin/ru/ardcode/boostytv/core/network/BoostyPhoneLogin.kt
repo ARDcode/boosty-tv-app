@@ -41,7 +41,7 @@ class BoostyPhoneLogin @Inject constructor(
                 ?.let { (it as? JsonPrimitive)?.content }
         }.getOrNull()
         throw PhoneLoginException(when {
-            error == "invalid_check" -> "Boosty требует CAPTCHA. Для этого входа используйте QR и браузер."
+            error == "invalid_check" -> "Boosty требует CAPTCHA, а в приложении её не пройти. Войдите другим способом."
             error == "denied_phone_prefix" -> "Boosty не поддерживает вход с этим кодом страны."
             error == "denied_phone_registration" -> "Привяжите этот номер к вашему аккаунту на сайте Boosty."
             error == "sms_gate_ratelimit" || e.code() == 429 -> "Слишком много запросов. Подождите несколько минут."

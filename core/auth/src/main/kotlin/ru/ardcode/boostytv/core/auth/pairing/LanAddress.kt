@@ -2,6 +2,7 @@ package ru.ardcode.boostytv.core.auth.pairing
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.util.Log
 import java.net.Inet4Address
@@ -41,6 +42,19 @@ class LanAddress(private val context: Context) {
         Log.w(TAG, "No usable IPv4 address. $detail")
         return Result.NotFound(detail)
     }
+
+    /**
+     * The network that owns [ip], so a connection can go through the home
+     * router even while a VPN takes everything else. Null for an address that
+     * Android does not list as a network, such as this phone's own hotspot.
+     */
+    @Suppress("DEPRECATION")
+    fun networkOf(ip: String): Network? = runCatching {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        manager?.allNetworks?.firstOrNull { network ->
+            manager.getLinkProperties(network)?.linkAddresses.orEmpty().any { it.address.hostAddress == ip }
+        }
+    }.getOrNull()
 
     /**
      * Every network Android is connected to, not just the active one: while a

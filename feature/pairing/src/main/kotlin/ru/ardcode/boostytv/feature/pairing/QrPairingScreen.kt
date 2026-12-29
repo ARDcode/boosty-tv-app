@@ -80,8 +80,8 @@ fun QrPairingContent(url: String, onBack: (() -> Unit)? = null) {
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     ScreenHeading("Продолжите на своём устройстве",
-                        "Отсканируйте QR-код и войдите через Google в браузере телефона. " +
-                            "Страница подскажет, какой адрес вставить, — закладка не нужна.")
+                        "Проще всего с Android-телефона: установите на него это же приложение и откройте его, " +
+                            "телевизор найдётся сам. Без приложения отсканируйте QR-код — страница подскажет, что делать.")
                     Column(
                         Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))
                             .border(1.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
@@ -92,8 +92,9 @@ fun QrPairingContent(url: String, onBack: (() -> Unit)? = null) {
                         Text(url, style = MaterialTheme.typography.titleLarge, color = colors.primary)
                     }
                     StatusChip("Телефон и ТВ — в одной сети")
-                    Text("Страница не открывается? Проверьте, что телефон в том же Wi-Fi, а не в гостевом, " +
-                        "и что VPN выключен на телефоне и на ТВ. Или войдите по номеру телефона.",
+                    Text("Страница не открывается? Разрешите браузеру доступ к локальной сети, если он спросит. " +
+                        "Проверьте, что телефон в том же Wi-Fi, а не в гостевом, и что VPN выключен на телефоне и на ТВ. " +
+                        "Или войдите по номеру телефона.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }

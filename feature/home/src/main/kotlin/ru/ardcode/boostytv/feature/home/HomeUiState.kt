@@ -1,6 +1,7 @@
 package ru.ardcode.boostytv.feature.home
 
 import androidx.compose.runtime.Immutable
+import ru.ardcode.boostytv.core.domain.repository.WatchHistory
 import ru.ardcode.boostytv.core.domain.repository.WatchedVideo
 import ru.ardcode.boostytv.core.domain.usecase.HomeFeed
 import ru.ardcode.boostytv.core.model.Blog
@@ -10,6 +11,7 @@ import ru.ardcode.boostytv.core.ui.component.VideoItem
 import ru.ardcode.boostytv.core.ui.component.formatDuration
 import ru.ardcode.boostytv.core.ui.component.formatPublished
 import ru.ardcode.boostytv.core.ui.component.toVideoItem
+import ru.ardcode.boostytv.core.ui.component.withHistory
 
 enum class RefreshState { Idle, Running, Failed }
 
@@ -49,8 +51,10 @@ internal const val LIVE_SECTION = "live"
 
 internal fun homeSections(
     feed: HomeFeed,
-    unfinished: List<WatchedVideo>,
+    history: WatchHistory,
     lives: List<LiveStream> = emptyList(),
+    /** When the feed was requested. */
+    loadedAt: Long = System.currentTimeMillis(),
 ): List<HomeSection> = buildList {
     val onAir = lives.mapTo(mutableSetOf()) { it.blogUrl }
     fun Blog.item() = AuthorItem(url, ownerName.ifBlank { title }.ifBlank { url }, avatarUrl, url in onAir)
@@ -58,14 +62,14 @@ internal fun homeSections(
         val names = feed.authors.associate { it.url to it.item().name }
         add(HomeSection.Videos(LIVE_SECTION, "Сейчас в эфире", lives.map { it.toVideoItem(names[it.blogUrl] ?: it.blogUrl) }))
     }
-    val watched = unfinished.associateBy { it.postId }
-    fun List<Post>.items() = map { it.toVideoItem(progress = watched[it.id]?.fraction ?: 0f) }
-    if (unfinished.isNotEmpty()) {
-        // Videos started in 0.7.2 and earlier were stored without a date.
-        val dates = (feed.latest + feed.rows.flatMap { it.posts }).associate { it.id to it.publishedAt }
-        add(HomeSection.Videos("continue", "Продолжить просмотр", unfinished.distinctBy { it.postId }
-            .map { it.toVideoItem(publishedAt = it.publishedAt.takeIf { date -> date > 0 } ?: dates[it.postId] ?: 0) }))
-    }
+    fun Post.item() = toVideoItem(loadedAt = loadedAt).withHistory(history.viewed[id])
+    fun List<Post>.items() = map { it.item() }
+    val posts = (feed.latest + feed.rows.flatMap { it.posts }).associateBy { it.id }
+    // The feed knows when one of them was watched further, or to the end, on the site.
+    val started = history.unfinished.distinctBy { it.postId }
+        .map { it.toVideoItem(posts[it.postId]?.publishedAt ?: 0, posts[it.postId]?.item()) }
+        .filterNot { it.isFinished }
+    if (started.isNotEmpty()) add(HomeSection.Videos("continue", "Продолжить просмотр", started))
     if (feed.latest.isNotEmpty()) add(HomeSection.Videos("latest", "Новое", feed.latest.items()))
     // With a single author this row would only repeat the one below it.
     if (feed.authors.size > 1) add(HomeSection.Authors(feed.authors.map { it.item() }.sortedByDescending { it.isLive }))
@@ -75,13 +79,15 @@ internal fun homeSections(
     }
 }
 
-private fun WatchedVideo.toVideoItem(publishedAt: Long) = VideoItem(
+/** Videos started in 0.7.2 and earlier were stored without a date: [feedDate] stands in. */
+private fun WatchedVideo.toVideoItem(feedDate: Long, inFeed: VideoItem?) = VideoItem(
     postId = postId,
     blogUrl = blogUrl,
     title = title.ifBlank { "Без названия" },
     author = blogTitle,
     imageUrl = previewUrl,
     duration = (durationMs / 1000).toInt().formatDuration(),
-    date = formatPublished(publishedAt, System.currentTimeMillis()),
-    progress = fraction,
+    date = formatPublished(publishedAt.takeIf { it > 0 } ?: feedDate, System.currentTimeMillis()),
+    progress = inFeed?.progress ?: fraction,
+    isFinished = inFeed?.isFinished == true,
 )

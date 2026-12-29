@@ -19,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -120,17 +121,21 @@ class PlayerViewModel @Inject constructor(
 
         val resolvedVideoId = video.id.ifBlank { video.vid.orEmpty() }
 
-        // Prefer this device's own resume point; fall back to the position
-        // Boosty itself recorded from the user's other devices.
-        val localResume = progressRepository.resumePositionMs(postId, resolvedVideoId)
-        val boostyResumeMs = boostyResumeMs(video)
-        val startMs = if (localResume > 0) localResume else boostyResumeMs
         progressRepository.remember(WatchedVideo(
             postId = postId, videoId = resolvedVideoId, blogUrl = post.blogUrl.ifBlank { blogUrl },
             title = post.displayTitle, blogTitle = post.blogTitle, previewUrl = post.thumbnailUrl,
-            positionMs = startMs, durationMs = video.duration * 1000L, watchedAt = 0,
+            positionMs = 0, durationMs = video.duration * 1000L, watchedAt = 0,
             publishedAt = post.publishedAt,
-        ))
+        ), siteSeconds = video.timeCode ?: 0)
+        // Prefer what this device remembers, a finished video included; it has
+        // just been dropped if the video was watched on the site since.
+        val localResume = progressRepository.resumePositionMs(postId, resolvedVideoId)
+        val here = progressRepository.history.first().viewed[postId]
+        val startMs = when {
+            localResume > 0 -> localResume
+            here != null && here.progress == null -> 0
+            else -> boostyResumeMs(video)
+        }
         currentCoroutineContext().ensureActive()
 
         return PlayerUiState.Ready(
@@ -153,13 +158,13 @@ class PlayerViewModel @Inject constructor(
 
     fun onPlaybackEnded(playback: PlayerUiState.Ready) {
         if (playback.postId.isBlank() || playback.videoId.isBlank()) return
-        viewModelScope.launch { progressRepository.clear(playback.postId, playback.videoId) }
+        viewModelScope.launch { progressRepository.finish(playback.postId, playback.videoId) }
     }
 }
 
 /** Boosty keeps a finished video's position at its end; that one starts over. */
 internal fun boostyResumeMs(video: ContentBlock.Video): Long {
     val seconds = video.timeCode ?: return 0
-    if (seconds <= 0 || (video.duration > 0 && seconds >= video.duration - 30)) return 0
+    if (seconds <= 0 || video.isFinished) return 0
     return seconds * 1000L
 }

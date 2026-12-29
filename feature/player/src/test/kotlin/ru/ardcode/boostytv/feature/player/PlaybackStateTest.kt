@@ -22,6 +22,7 @@ class PlaybackStateTest {
     @Test fun `a video finished on another device starts over`() {
         fun video(position: Int?) = ContentBlock.Video("v", null, null, 600, null, null, null, null, position, emptyList(), true)
         assertEquals(120_000L, boostyResumeMs(video(120)))
+        assertEquals(530_000L, boostyResumeMs(video(530)))
         assertEquals(0L, boostyResumeMs(video(590)))
         assertEquals(0L, boostyResumeMs(video(null)))
     }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import ru.ardcode.boostytv.core.model.ContentBlock
 import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.model.Post
+import ru.ardcode.boostytv.core.model.ViewedHere
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -23,8 +24,13 @@ data class VideoItem(
     val duration: String = "",
     /** "Вчера", "31 авг." or empty. */
     val date: String = "",
-    /** 0..1 of the video already watched on this TV. */
+    /** 0..1 of the video already watched, on this TV or on the site. */
     val progress: Float = 0f,
+    /** Seen to the end, on this TV or on the site, and not being watched again. */
+    val isFinished: Boolean = false,
+    /** The site's own position and when it was loaded, to compare with what this TV remembers. */
+    val siteSeconds: Int = 0,
+    val loadedAt: Long = 0,
     val isPinned: Boolean = false,
     /** A broadcast on air now rather than a recording. */
     val live: Live? = null,
@@ -67,7 +73,7 @@ fun counted(count: Int, one: String, few: String, many: String): String? {
 private fun formatMinutes(minutes: Long): String =
     if (minutes < 60) "$minutes мин" else "${minutes / 60} ч ${minutes % 60} мин"
 
-fun Post.toVideoItem(progress: Float = 0f, now: Long = System.currentTimeMillis()) = VideoItem(
+fun Post.toVideoItem(now: Long = System.currentTimeMillis(), loadedAt: Long = now) = VideoItem(
     postId = id,
     blogUrl = blogUrl,
     title = displayTitle,
@@ -80,9 +86,18 @@ fun Post.toVideoItem(progress: Float = 0f, now: Long = System.currentTimeMillis(
     },
     duration = primaryVideo?.duration?.formatDuration().orEmpty(),
     date = formatPublished(publishedAt, now),
-    progress = progress,
+    progress = primaryVideo?.takeIf { !it.isFinished }?.watchedFraction ?: 0f,
+    isFinished = primaryVideo?.isFinished == true,
+    siteSeconds = primaryVideo?.timeCode ?: 0,
+    loadedAt = loadedAt,
     isPinned = isPinned,
 )
+
+/** What this TV remembers wins over the site, unless the video was watched there later. */
+fun VideoItem.withHistory(here: ViewedHere?) = when {
+    here == null || here.isOutdated(siteSeconds, loadedAt) -> this
+    else -> copy(progress = here.progress ?: 0f, isFinished = here.progress == null)
+}
 
 /** Authors often leave the title empty; the first line of the text says more than a stub. */
 val Post.displayTitle: String

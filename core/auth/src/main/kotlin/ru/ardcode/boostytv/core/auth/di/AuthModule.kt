@@ -10,9 +10,14 @@ import ru.ardcode.boostytv.core.auth.EncryptedTokenStore
 import ru.ardcode.boostytv.core.auth.AndroidWebLoginSessionCleaner
 import ru.ardcode.boostytv.core.auth.SessionParser
 import ru.ardcode.boostytv.core.auth.BuildConfig
+import ru.ardcode.boostytv.core.auth.pairing.AndroidHomeNetwork
+import ru.ardcode.boostytv.core.auth.pairing.BrowserReturnServer
+import ru.ardcode.boostytv.core.auth.pairing.HomeNetworkTvs
 import ru.ardcode.boostytv.core.auth.pairing.LanAddress
 import ru.ardcode.boostytv.core.auth.pairing.PairingServer
+import ru.ardcode.boostytv.core.domain.auth.pairing.BrowserSignIn
 import ru.ardcode.boostytv.core.domain.auth.pairing.PairingService
+import ru.ardcode.boostytv.core.domain.auth.pairing.TvConnection
 import ru.ardcode.boostytv.core.domain.auth.SessionDecoder
 import ru.ardcode.boostytv.core.domain.auth.WebLoginSessionCleaner
 import ru.ardcode.boostytv.core.domain.auth.SessionManager
@@ -43,6 +48,16 @@ object AuthModule {
                 socialLogin = socialLogin,
             )
         }
+
+    @Provides
+    fun provideTvConnection(@ApplicationContext context: Context): TvConnection {
+        val lan = LanAddress(context)
+        return HomeNetworkTvs(currentNetwork = { AndroidHomeNetwork.current(lan) })
+    }
+
+    @Provides
+    fun provideBrowserSignIn(@ApplicationContext context: Context): BrowserSignIn =
+        BrowserReturnServer(context.packageName)
 
     @Provides
     fun provideWebLoginSessionCleaner(impl: AndroidWebLoginSessionCleaner): WebLoginSessionCleaner = impl

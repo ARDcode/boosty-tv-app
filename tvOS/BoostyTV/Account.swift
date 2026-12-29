@@ -154,7 +154,7 @@ private final class APIRedirects: NSObject, URLSessionTaskDelegate {
         } catch let failure as HTTPFailure {
             switch (failure.status, failure.reason) {
             case (_, "oauth_invalid_grant"):
-                throw BoostyError("Код входа уже использован или устарел. Нажмите кнопку входа ещё раз и сразу вставьте новый адрес.")
+                throw BoostyError("Код входа уже использован или устарел. Нажмите кнопку входа ещё раз.")
             case (429, _): throw BoostyError("Слишком много попыток. Подождите несколько минут.")
             case (400..<500, _): throw BoostyError("Boosty не принял вход. Нажмите кнопку входа ещё раз.")
             default: throw BoostyError("Сервис входа Boosty временно недоступен. Попробуйте позже.")

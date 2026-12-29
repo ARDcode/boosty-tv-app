@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,6 +49,7 @@ import androidx.tv.material3.Text
 import ru.ardcode.boostytv.core.ui.image.RemoteImage
 
 private val ThumbnailShape = RoundedCornerShape(12.dp)
+private val WatchedBarHeight = 6.dp
 val VideoCardWidth = 208.dp
 
 /**
@@ -73,12 +77,21 @@ fun VideoCard(
                 Icon(Icons.Default.PlayArrow, null, tint = colors.onSurfaceVariant.copy(alpha = 0.35f),
                     modifier = Modifier.align(Alignment.Center).size(36.dp))
                 RemoteImage(item.imageUrl, width, Modifier.fillMaxSize())
+                // A locked card has no room for a second label, and the lock matters more.
+                val finished = item.isFinished && item.state == VideoItem.State.Ready
+                if (finished) {
+                    if (!focused) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+                    Badge("Просмотрено", Icons.Default.Check, Alignment.BottomStart)
+                }
+                val started = item.progress > 0f
+                if (started) WatchedBar(item.progress)
+                val lift = if (started) WatchedBarHeight + 6.dp else 0.dp
                 when (item.state) {
-                    VideoItem.State.Locked -> Badge("По подписке", Icons.Default.Lock)
-                    VideoItem.State.Processing -> Badge("Обрабатывается")
+                    VideoItem.State.Locked -> Badge("По подписке", Icons.Default.Lock, lift = lift)
+                    VideoItem.State.Processing -> Badge("Обрабатывается", lift = lift)
                     VideoItem.State.Ready -> {
                         val label = item.live?.viewers ?: item.duration
-                        if (label.isNotEmpty()) Badge(label)
+                        if (label.isNotEmpty()) Badge(label, lift = lift)
                     }
                 }
                 if (item.live != null) LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
@@ -87,7 +100,6 @@ fun VideoCard(
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
                         .background(colors.primary, RoundedCornerShape(5.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp))
-                if (item.progress > 0f) WatchedBar(item.progress)
             }
             // One height for every card, whether its title takes one line or two.
             Column(Modifier.height(56.dp).padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -167,18 +179,30 @@ private fun FocusTile(onClick: () -> Unit, modifier: Modifier, content: @Composa
 
 private fun Modifier.focusFrame(shape: androidx.compose.ui.graphics.Shape) = border(2.5.dp, Color.White, shape)
 
+/**
+ * Kept off the edge, where the rounded corners and the focus frame would hide
+ * it. The shade makes it readable on a bright picture.
+ */
 @Composable
 private fun BoxScope.WatchedBar(progress: Float) {
-    val accent = MaterialTheme.colorScheme.primary
-    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.55f))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0.02f, 1f)).height(4.dp).background(accent))
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.5f)
+        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f)))))
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp).height(WatchedBarHeight)
+        .clip(CircleShape).background(Color.White.copy(alpha = 0.4f))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0.04f, 1f)).fillMaxHeight()
+            .background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 
 @Composable
-private fun BoxScope.Badge(label: String, icon: ImageVector? = null) {
+private fun BoxScope.Badge(
+    label: String,
+    icon: ImageVector? = null,
+    corner: Alignment = Alignment.BottomEnd,
+    lift: Dp = 0.dp,
+) {
     Row(
-        Modifier.align(Alignment.BottomEnd).padding(8.dp)
+        Modifier.align(corner).padding(8.dp).padding(bottom = lift)
             .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(5.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,

@@ -6,7 +6,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import ru.ardcode.boostytv.core.domain.auth.PhoneLogin
 import ru.ardcode.boostytv.core.domain.auth.PhoneLoginException
 import ru.ardcode.boostytv.core.domain.auth.SessionManager
+import ru.ardcode.boostytv.core.model.Session
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,23 +41,51 @@ data class PhoneLoginState(
 internal fun normalizePhone(value: String): String? {
     val digits = value.filter { it in '0'..'9' }
     if (digits.length !in 8..15) return null
+    // "8 999…" pasted after the ready "+7".
+    if (value.trim().startsWith("+78") && digits.length == 12) return "+7" + digits.drop(2)
     return "+" + if (!value.trim().startsWith('+') && digits.length == 11 && digits.startsWith('8')) "7" + digits.drop(1) else digits
 }
 
+/** On the TV itself: the session is for this device. */
 @HiltViewModel
-class PhoneLoginViewModel @Inject constructor(
+class PhoneLoginViewModel @Inject constructor(phoneLogin: PhoneLogin, sessions: SessionManager) : ViewModel() {
+    private val flow = PhoneLoginFlow(phoneLogin, viewModelScope, sessions::signIn)
+    val state = flow.state
+
+    fun changePhone(value: String) = flow.changePhone(value)
+    fun changeCode(value: String) = flow.changeCode(value)
+    fun submit() = flow.submit()
+}
+
+/**
+ * Number, code, session -- the same on the TV and on a phone that signs a TV in.
+ * @param onSession what the finished session is for.
+ */
+internal class PhoneLoginFlow(
     private val phoneLogin: PhoneLogin,
-    private val sessions: SessionManager,
-) : ViewModel() {
+    private val scope: CoroutineScope,
+    private val onSession: suspend (Session) -> Unit,
+) {
     private val _state = MutableStateFlow(PhoneLoginState())
     val state = _state.asStateFlow()
-    private val deviceId = UUID.randomUUID().toString()
+    private var deviceId = UUID.randomUUID().toString()
     private var verificationId: String? = null
     private var resendTimer: Job? = null
 
+    /** For another account or TV: nothing of the finished sign-in is used again. */
+    fun reset() {
+        if (_state.value.busy) return
+        verificationId = null
+        resendTimer?.cancel()
+        deviceId = UUID.randomUUID().toString()
+        _state.value = PhoneLoginState()
+    }
+
     fun changePhone(value: String) {
         if (_state.value.busy) return
-        val cleaned = value.filter { it in '0'..'9' || it == '+' }.take(16)
+        // A whole number pasted after the ready "+7" replaces it.
+        val cleaned = value.filter { it in '0'..'9' || it == '+' }
+            .let { it.substring(it.lastIndexOf('+').coerceAtLeast(0)) }.take(16)
         if (cleaned == _state.value.phone) return
         verificationId = null
         resendTimer?.cancel()
@@ -72,7 +102,7 @@ class PhoneLoginViewModel @Inject constructor(
         if (!current.canSubmit) return
         val phone = normalizePhone(current.phone) ?: return
         _state.value = current.copy(busy = true, error = null)
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val id = verificationId
                 if (id == null || current.code.isEmpty()) {
@@ -88,7 +118,7 @@ class PhoneLoginViewModel @Inject constructor(
                     }
                 } else {
                     val session = phoneLogin.confirmCode(phone, id, current.code, deviceId)
-                    sessions.signIn(session)
+                    onSession(session)
                     verificationId = null
                     resendTimer?.cancel()
                     _state.value = PhoneLoginState(phone = "", success = true)

@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
-import ru.ardcode.boostytv.core.domain.repository.WatchedVideo
+import ru.ardcode.boostytv.core.domain.repository.WatchHistory
 import ru.ardcode.boostytv.core.domain.usecase.GetHomeFeed
 import ru.ardcode.boostytv.core.domain.usecase.GetLiveStreams
 import ru.ardcode.boostytv.core.domain.usecase.HomeFeed
@@ -38,6 +38,8 @@ class HomeViewModel @Inject constructor(
         val feed: HomeFeed? = null,
         val error: String? = null,
         val refresh: RefreshState = RefreshState.Idle,
+        /** When [feed] was requested. */
+        val requestedAt: Long = 0,
     )
 
     private val loaded = MutableStateFlow(Loaded())
@@ -50,13 +52,13 @@ class HomeViewModel @Inject constructor(
     /** Cards are prepared off the main thread; the screen only draws them. */
     val state: StateFlow<HomeUiState> = combine(
         loaded,
-        progress.unfinished.onStart<List<WatchedVideo>> { emit(emptyList()) },
+        progress.history.onStart { emit(WatchHistory()) },
         lives,
-    ) { current, unfinished, lives ->
+    ) { current, history, lives ->
         when {
             current.feed != null && !current.feed.hasSubscriptions -> HomeUiState.NoSubscriptions
             current.feed != null -> HomeUiState.Content(
-                sections = homeSections(current.feed, unfinished, lives),
+                sections = homeSections(current.feed, history, lives, current.requestedAt),
                 isComplete = current.feed.isComplete,
                 refresh = current.refresh,
             )
@@ -73,17 +75,20 @@ class HomeViewModel @Inject constructor(
         if (loaded.value.refresh == RefreshState.Running) return
         job?.cancel()
         val previous = loaded.value.feed?.takeIf { it.isComplete && it.hasSubscriptions }
-        loaded.value = Loaded(previous, refresh = if (previous != null) RefreshState.Running else RefreshState.Idle)
+        val previousAt = loaded.value.requestedAt
+        loaded.value = Loaded(previous, refresh = if (previous != null) RefreshState.Running else RefreshState.Idle,
+            requestedAt = previousAt)
+        val now = System.currentTimeMillis()
         job = viewModelScope.launch {
             try {
                 getHomeFeed.stream { authors.value = it.map(Blog::url) }.collect { feed ->
-                    if (previous == null || feed.isComplete) loaded.value = Loaded(feed)
+                    if (previous == null || feed.isComplete) loaded.value = Loaded(feed, requestedAt = now)
                 }
                 loadedAt = System.currentTimeMillis()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                loaded.value = if (previous != null) Loaded(previous, refresh = RefreshState.Failed)
+                loaded.value = if (previous != null) Loaded(previous, refresh = RefreshState.Failed, requestedAt = previousAt)
                     else Loaded(error = e.userMessage())
             }
         }

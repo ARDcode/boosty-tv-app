@@ -21,14 +21,25 @@ import java.net.URLEncoder
  * unused in the address bar. The user copies that address to the TV pairing
  * page and the TV makes the step 2 call with its own device id, so it gets a
  * session of its own rather than a copy of the browser's.
+ *
+ * On an Android phone with this app installed nothing has to be copied:
+ * Boosty's page also reads `redirectToLocalhost` from `state` (their developers
+ * use it) and, before step 2, sends the browser on to that address when it is
+ * this very device. The app listens there and hands the code to the TV.
+ * Checked on 2026-12-28; see [BoostySocialOAuth.appState].
  */
 interface SocialLogin {
     /** @throws SocialLoginException with a user-facing message. */
     suspend fun exchange(code: SocialCode, deviceId: String): Session
 }
 
-/** Only a safe, user-facing message; never include the code or a token. */
-class SocialLoginException(message: String) : Exception(message)
+/**
+ * Only a safe, user-facing message; never include the code or a token.
+ *
+ * @param offline Boosty was not reached at all. Both the TV and a phone make
+ *   this call, so whoever shows the message says whose connection to check.
+ */
+class SocialLoginException(message: String, val offline: Boolean = false) : Exception(message)
 
 enum class SocialProvider(
     /** Path segment of Boosty's token endpoint: `/oauth/<tokenPath>/token`. */
@@ -39,10 +50,9 @@ enum class SocialProvider(
     internal val extraParams: List<Pair<String, String>>,
 ) {
     /**
-     * The only provider offered. Boosty's YouTube button is the same Google
-     * client with an extra scope, and Twitch accounts can use the bookmark,
-     * so one button keeps the page obvious. Another provider is one more
-     * entry here: Boosty sends all of them to the same redirect page.
+     * The only one on the page behind the QR code, which keeps that page
+     * obvious. Boosty's YouTube button is the same Google client with an extra
+     * scope.
      */
     GOOGLE(
         tokenPath = "google",
@@ -50,6 +60,15 @@ enum class SocialProvider(
         clientId = BoostySocialOAuth.GOOGLE_CLIENT_ID,
         scope = "email profile",
         extraParams = listOf("access_type" to "offline", "prompt" to "select_account"),
+    ),
+
+    /** Offered by the app on a phone only. */
+    TWITCH(
+        tokenPath = "twitch",
+        authorizeUrl = "https://id.twitch.tv/oauth2/authorize",
+        clientId = BoostySocialOAuth.TWITCH_CLIENT_ID,
+        scope = "user:read:email",
+        extraParams = emptyList(),
     ),
     ;
 
@@ -72,6 +91,9 @@ object BoostySocialOAuth {
     /** Public client id from boosty.to's page configuration. */
     const val GOOGLE_CLIENT_ID = "353651211265-fujjmvvpmj7odovb2lj5mp1f3bi7juoq.apps.googleusercontent.com"
 
+    /** Public client id from the same place. */
+    const val TWITCH_CLIENT_ID = "0ygho4mm643mcotz0al01wdvzs69n9"
+
     /**
      * Prefix of the `providerCode` written into `state`. Any value Boosty
      * does not recognise keeps its redirect page from spending the code.
@@ -79,13 +101,17 @@ object BoostySocialOAuth {
     private const val PROVIDER_PREFIX = "boostytv-"
 
     /** The provider's sign-in page, ready to open in the phone's browser. */
-    fun authorizeUrl(provider: SocialProvider, deviceId: String): String {
+    fun authorizeUrl(provider: SocialProvider, deviceId: String): String =
+        authorizeUrlWithState(provider, state(provider, deviceId))
+
+    /** The same page for a browser on a phone where the app waits for the code. See [appState]. */
+    fun authorizeUrlWithState(provider: SocialProvider, state: String): String {
         val params = listOf(
             "client_id" to provider.clientId,
             "redirect_uri" to REDIRECT_URI,
             "response_type" to "code",
             "scope" to provider.scope,
-            "state" to state(provider, deviceId),
+            "state" to state,
         ) + provider.extraParams
         return provider.authorizeUrl + "?" + params.joinToString("&") { (key, value) ->
             "${encode(key)}=${encode(value)}"
@@ -101,6 +127,24 @@ object BoostySocialOAuth {
         val json = """{"unregId":"web:$safeDevice","providerCode":"$PROVIDER_PREFIX${provider.slug}"}"""
         return Base64.encode(json.toByteArray(Charsets.UTF_8))
     }
+
+    /**
+     * A state that makes Boosty's page send the browser to the app on this
+     * phone. The provider has to be one Boosty knows, or the page stops before
+     * looking at the address. [nonce] ties the answer to this attempt: another
+     * app or page on the phone cannot slip in a code of its own.
+     */
+    fun appState(provider: SocialProvider, deviceId: String, port: Int, nonce: String): String {
+        require(port in 1..65535) { "Invalid port" }
+        require(nonce.isNotEmpty() && nonce.all { it.isLetterOrDigit() || it == '-' }) { "Invalid nonce" }
+        val safeDevice = deviceId.filter { it.isLetterOrDigit() || it == '-' }
+        val json = """{"unregId":"web:$safeDevice","providerCode":"${provider.slug}",""" +
+            """"redirectToLocalhost":"127.0.0.1:$port","nonce":"$nonce"}"""
+        return Base64.encode(json.toByteArray(Charsets.UTF_8))
+    }
+
+    /** The address [parse] understands, for handing a received code to a TV of any version. */
+    fun redirectAddress(code: SocialCode): String = "$REDIRECT_URI?code=${encode(code.code)}"
 
     /** What Boosty's token endpoint expects as `state`: `<device_os>:<device_id>`. */
     fun unregId(deviceId: String): String = "web:$deviceId"
@@ -139,6 +183,12 @@ object BoostySocialOAuth {
         if (code.length > MAX_CODE_LENGTH || code.any { it.isWhitespace() }) return Parsed.NotRecognised
         val provider = params["state"]?.let(::providerFromState) ?: fallback
         return Parsed.Code(SocialCode(provider, code))
+    }
+
+    /** Reads what the browser brought to the app; anything without this attempt's [expectedState] is ignored. */
+    fun parseAppReturn(query: String, expectedState: String, provider: SocialProvider): Parsed {
+        val address = "?$query"
+        return if (parameters(address)?.get("state") == expectedState) parse(address, provider) else Parsed.NotRecognised
     }
 
     /** The provider recorded in a state this app created, or null. */

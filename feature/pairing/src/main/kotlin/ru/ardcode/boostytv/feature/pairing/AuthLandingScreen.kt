@@ -48,8 +48,8 @@ import ru.ardcode.boostytv.core.ui.theme.Overscan
 /**
  * Two remote-friendly sign-in methods, the same as on Apple TV.
  *
- * QR comes first: it works for Google accounts through the phone's own
- * browser, and for any other account through the bookmark. Phone sign-in
+ * The phone comes first: the same app there signs in every kind of account,
+ * and without it the QR page covers Google and, through the bookmark, the rest. Phone sign-in
  * comes second because Boosty only sends codes to numbers already linked to
  * an account, and new accounts cannot link one.
  */
@@ -88,7 +88,7 @@ fun AuthLandingScreen(
             ) {
                 AuthOption(
                     title = "С телефона или компьютера",
-                    subtitle = "Войдите через Google на телефоне\nпо QR-коду — без закладок.",
+                    subtitle = "В этом же приложении на Android-телефоне\nили по QR-коду.",
                     action = "Показать QR-код",
                     icon = R.drawable.auth_phone,
                     recommended = true,

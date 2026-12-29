@@ -17,6 +17,7 @@ import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
 import ru.ardcode.boostytv.core.domain.userMessage
 import ru.ardcode.boostytv.core.ui.component.VideoItem
 import ru.ardcode.boostytv.core.ui.component.toVideoItem
+import ru.ardcode.boostytv.core.ui.component.withHistory
 import ru.ardcode.boostytv.core.ui.paging.CursorPagingSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -49,10 +50,7 @@ class BlogViewModel @Inject constructor(
     /** The broadcast on air now; an announced one is not shown. */
     val live: StateFlow<LiveStream?> = _live.asStateFlow()
 
-    private val watched = progress.unfinished
-        .map { videos -> videos.associateBy { it.postId } }
-        .onStart { emit(emptyMap()) }
-        .distinctUntilChanged()
+    private val viewed = progress.history.map { it.viewed }.onStart { emit(emptyMap()) }.distinctUntilChanged()
 
     private val _blog = MutableStateFlow<Blog?>(null)
     val blog: StateFlow<Blog?> = _blog.asStateFlow()
@@ -100,12 +98,7 @@ class BlogViewModel @Inject constructor(
         .map { page -> page.map { it.toVideoItem() } }
         .cachedIn(viewModelScope)
         // Outside the cache: a new checkpoint redraws the bars, not the list.
-        .combine(watched) { page, watched ->
-            page.map { item ->
-                val video = watched[item.postId] ?: return@map item
-                item.copy(progress = video.fraction)
-            }
-        }
+        .combine(viewed) { page, viewed -> page.map { it.withHistory(viewed[it.postId]) } }
         .cachedIn(viewModelScope)
 
     fun load(blogUrl: String) {

@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.EOFException
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -21,6 +22,8 @@ internal data class HttpRequest(
     /** Path with any query string removed. */
     val path: String,
     val body: String,
+    /** What followed the `?`, still encoded. */
+    val query: String = "",
 ) {
     /** Parses an `application/x-www-form-urlencoded` body. */
     fun formField(name: String): String? = body
@@ -68,6 +71,8 @@ internal data class HttpResponse(
  */
 internal class MiniHttpServer(
     private val port: Int,
+    /** Null listens on every interface; the loopback address keeps the network out. */
+    private val address: InetAddress? = null,
     private val onRequest: (HttpRequest) -> HttpResponse,
 ) {
     @Volatile
@@ -83,7 +88,7 @@ internal class MiniHttpServer(
     fun start(): Int {
         // Bound here rather than on the accept thread so a bind failure is
         // thrown to the caller instead of vanishing into a background thread.
-        val socket = ServerSocket(port)
+        val socket = ServerSocket(port, 0, address)
         socket.reuseAddress = true
         serverSocket = socket
         running = true
@@ -144,12 +149,13 @@ internal class MiniHttpServer(
             val contentLength = if (lengthHeader == null) 0 else lengthHeader.toIntOrNull()
             if (contentLength == null || contentLength !in 0..MAX_BODY_BYTES) {
                 write(client, HttpResponse.badRequest())
+                discardRest(client, input)
                 return
             }
 
             val body = if (contentLength > 0) readBody(input, contentLength) else ""
 
-            val response = runCatching { onRequest(HttpRequest(method, path, body)) }
+            val response = runCatching { onRequest(HttpRequest(method, path, body, requestLine[1].substringAfter('?', ""))) }
                 .getOrElse {
                     Log.w(TAG, "Handler threw", it)
                     HttpResponse(500, "error")
@@ -196,6 +202,18 @@ internal class MiniHttpServer(
             read += count
         }
         return String(bytes, 0, read, Charsets.UTF_8)
+    }
+
+    /** Closing with unread bytes resets the connection, and the answer may be lost with it. */
+    private fun discardRest(client: Socket, input: InputStream) {
+        client.shutdownOutput()
+        val bytes = ByteArray(8 * 1024)
+        var left = MAX_BODY_BYTES
+        while (left > 0) {
+            val count = input.read(bytes)
+            if (count == -1) return
+            left -= count
+        }
     }
 
     private fun write(client: Socket, response: HttpResponse) {

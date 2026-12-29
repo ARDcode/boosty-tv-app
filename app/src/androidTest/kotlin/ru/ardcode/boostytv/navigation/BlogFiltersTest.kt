@@ -20,6 +20,7 @@ import ru.ardcode.boostytv.core.domain.repository.BlogRepository
 import ru.ardcode.boostytv.core.domain.repository.BlogTag
 import ru.ardcode.boostytv.core.domain.repository.LiveRepository
 import ru.ardcode.boostytv.core.domain.repository.PlaybackProgressRepository
+import ru.ardcode.boostytv.core.domain.repository.WatchHistory
 import ru.ardcode.boostytv.core.domain.repository.WatchedVideo
 import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.LiveStream
@@ -45,11 +46,11 @@ class BlogFiltersTest {
             override suspend fun recentPosts(blogUrl: String, limit: Int): List<Post> = error("unused")
         }
         val progress = object : PlaybackProgressRepository {
-            override val unfinished = flowOf(emptyList<WatchedVideo>())
-            override suspend fun remember(video: WatchedVideo) = Unit
+            override val history = flowOf(WatchHistory())
+            override suspend fun remember(video: WatchedVideo, siteSeconds: Int) = Unit
             override suspend fun save(postId: String, videoId: String, positionMs: Long, durationMs: Long) = Unit
             override suspend fun resumePositionMs(postId: String, videoId: String) = 0L
-            override suspend fun clear(postId: String, videoId: String) = Unit
+            override suspend fun finish(postId: String, videoId: String) = Unit
             override suspend fun clearAll() = Unit
         }
         val model = BlogViewModel(repository, progress, object : LiveRepository {

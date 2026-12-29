@@ -201,7 +201,10 @@ class PairingServer(
                 HttpResponse.ok()
             }
         } catch (e: SocialLoginException) {
-            HttpResponse.badRequest(e.message ?: "Boosty не принял вход.")
+            HttpResponse.badRequest(
+                if (e.offline) "ТВ не смог связаться с Boosty. Проверьте интернет на ТВ и повторите."
+                else e.message ?: "Boosty не принял вход.",
+            )
         } catch (t: Throwable) {
             Log.w(TAG, "Code exchange failed: ${t::class.java.simpleName}")
             HttpResponse.badRequest("ТВ не смог завершить вход. Проверьте интернет на ТВ и повторите.")

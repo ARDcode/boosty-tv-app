@@ -33,7 +33,7 @@ class BoostySocialLogin @Inject constructor(
         } catch (e: HttpException) {
             throw SocialLoginException(message(e))
         } catch (e: IOException) {
-            throw SocialLoginException("ТВ не смог связаться с Boosty. Проверьте интернет на ТВ и повторите.")
+            throw SocialLoginException("Не удалось связаться с Boosty. Проверьте интернет и повторите.", offline = true)
         }
         if (result.accessToken.isBlank() || result.refreshToken.isBlank()) {
             throw SocialLoginException("Boosty вернул неполную сессию. Начните вход заново.")
@@ -49,7 +49,7 @@ class BoostySocialLogin @Inject constructor(
         }.getOrNull()
         return when {
             error == "oauth_invalid_grant" ->
-                "Код входа уже использован или устарел. Нажмите кнопку входа ещё раз и сразу вставьте новый адрес."
+                "Код входа уже использован или устарел. Нажмите кнопку входа ещё раз."
             e.code() == 429 -> "Слишком много попыток. Подождите несколько минут."
             e.code() in 400..499 -> "Boosty не принял вход. Нажмите кнопку входа ещё раз."
             else -> "Сервис входа Boosty временно недоступен. Попробуйте позже."

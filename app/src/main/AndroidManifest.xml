@@ -4,16 +4,21 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Declares this as a TV app: required for the Play Store TV channel and
-         for the launcher to place it on the TV home screen. -->
+    <!-- Declares this as a TV app, so the launcher places it on the TV home
+         screen. Not required: a phone runs the same APK to sign the TV in. -->
     <uses-feature
         android:name="android.software.leanback"
-        android:required="true" />
+        android:required="false" />
 
     <!-- TVs have no touchscreen. Without this the app is filtered out of the
          TV store entirely. -->
     <uses-feature
         android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <!-- Implied by MainActivity's orientation; the phone's screen has none. -->
+    <uses-feature
+        android:name="android.hardware.screen.landscape"
         android:required="false" />
 
     <application
@@ -38,6 +43,29 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The icon on a phone. TVs have their own entry above; a box whose
+             launcher shows this one is sent on to MainActivity. -->
+        <activity
+            android:name=".CompanionActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.BoostyTv">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- "Войти в приложении" on the page behind the TV's QR code. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="boostytv" />
             </intent-filter>
         </activity>
     </application>

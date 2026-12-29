@@ -112,5 +112,15 @@ class PhoneLoginViewModelTest {
         assertNull(normalizePhone("+7"))
         assertEquals("+441234567890", normalizePhone("+44 1234 567890"))
         assertEquals("+80012345678", normalizePhone("+80012345678"))
+        assertEquals("+78120000000", normalizePhone("+7 812 000-00-00"))
+    }
+
+    @Test fun `a number pasted after the ready prefix is understood`() = runTest(dispatcher) {
+        for (pasted in listOf("+7+7 (999) 000-00-00", "+78 999 000-00-00", "+79990000000")) {
+            sent.clear()
+            val model = PhoneLoginViewModel(login, sessions)
+            model.changePhone(pasted); model.submit(); runCurrent()
+            assertEquals(pasted, "+79990000000", sent.single().first)
+        }
     }
 }

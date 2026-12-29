@@ -11,6 +11,7 @@
   var bookmarkMethod = document.getElementById('bookmark-method');
   var codeForm = document.getElementById('code-form');
   var codeInput = document.getElementById('code-url');
+  var appMethod = document.getElementById('app-method');
   // Without the Google route (an older TV build) the bookmark is the only way.
   if (social.hidden) bookmarkMethod.open = true;
   var review = document.getElementById('review');
@@ -50,6 +51,19 @@
   var ios = /iPhone|iPad|iPod/.test(agent) ||
     (/Macintosh|MacIntel/.test(agent + ' ' + (navigator.platform || '')) && navigator.maxTouchPoints > 1);
   showGuide(ios ? 'ios' : /Android/.test(agent) ? 'android' : 'computer');
+
+  // The same APK on an Android phone signs in without any copying. A browser
+  // that finds no such app comes back here with #no-app.
+  document.getElementById('open-app').href = 'intent://tv?host=' + encodeURIComponent(location.hostname) +
+    '&port=' + (location.port || '80') + '#Intent;scheme=boostytv;S.browser_fallback_url=' +
+    encodeURIComponent(location.origin + '/link#no-app') + ';end';
+  appMethod.hidden = social.hidden || !/Android/.test(agent);
+  function appMissing() {
+    document.getElementById('app-missing').hidden = false;
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  if (incoming === '#no-app') appMissing();
+  window.addEventListener('hashchange', function () { if (location.hash === '#no-app') appMissing(); });
   deviceGuide.addEventListener('change', function () { showGuide(deviceGuide.value); });
 
   function message(text, ok) {
@@ -65,6 +79,7 @@
     setup.hidden = true;
     review.hidden = true;
     social.hidden = true;
+    appMethod.hidden = true;
     bookmarkMethod.hidden = true;
     codeInput.value = '';
     message('Готово! Сессия передана на ТВ. Эту вкладку можно закрыть.', true);
@@ -179,6 +194,7 @@
       }
       pending = value;
       social.hidden = true;
+      appMethod.hidden = true;
       bookmarkMethod.hidden = true;
       setup.hidden = true;
       review.hidden = false;
