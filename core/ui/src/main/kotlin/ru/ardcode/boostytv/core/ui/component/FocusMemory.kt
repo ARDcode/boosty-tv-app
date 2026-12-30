@@ -32,13 +32,6 @@ class FocusMemory internal constructor(restore: Key?) {
         pending = null
         current = key
     }
-
-    fun pendingIn(group: String): String? = pending?.takeIf { it.group == group }?.item
-
-    fun forget() {
-        pending = null
-        current = null
-    }
 }
 
 @Composable

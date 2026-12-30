@@ -4,26 +4,29 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,20 +41,20 @@ import ru.ardcode.boostytv.core.model.Blog
 import ru.ardcode.boostytv.core.model.LiveStream
 import ru.ardcode.boostytv.core.ui.component.EmptyState
 import ru.ardcode.boostytv.core.ui.component.ErrorState
-import ru.ardcode.boostytv.core.ui.component.PinFocusToStart
-import ru.ardcode.boostytv.core.ui.component.Pulse
 import ru.ardcode.boostytv.core.ui.component.ReturnFocusAfterPanel
-import ru.ardcode.boostytv.core.ui.component.SkeletonCards
-import ru.ardcode.boostytv.core.ui.component.VideoCard
-import ru.ardcode.boostytv.core.ui.component.VideoCardWidth
 import ru.ardcode.boostytv.core.ui.component.VideoItem
 import ru.ardcode.boostytv.core.ui.component.rememberFocusMemory
 import ru.ardcode.boostytv.core.ui.component.toVideoItem
+import ru.ardcode.boostytv.core.ui.shelf.Shelf
+import ru.ardcode.boostytv.core.ui.shelf.ShelfCard
+import ru.ardcode.boostytv.core.ui.shelf.ShelvesView
+import ru.ardcode.boostytv.core.ui.shelf.loadingShelf
+import ru.ardcode.boostytv.core.ui.shelf.requestFocusFromShelves
 import ru.ardcode.boostytv.core.ui.theme.Overscan
 
 private const val COLUMNS = 4
 private const val GRID = "grid"
-private val Spacing = 18.dp
+private const val RETRY = "retry"
 private val RowGap = 24.dp
 private val FilterGap = 14.dp
 /**
@@ -121,85 +124,111 @@ private fun BlogGrid(
     searchFocus: FocusRequester,
     tagsFocus: FocusRequester,
 ) {
-    val gridState = rememberLazyGridState()
-    val memory = rememberFocusMemory()
-    val target = remember { FocusRequester() }
-    val restoreKey = remember { memory.pendingIn(GRID) }
+    val compose = LocalView.current
     val refresh = videos.loadState.refresh
+    // First among the videos, and not part of a search through recordings.
     val live = remember(stream) { stream?.toVideoItem(author = "") }.takeIf { filters == BlogFilters() }
-    val card: @Composable (VideoItem, Boolean) -> Unit = { video, isFirst ->
-        VideoCard(
-            item = video, showAuthor = false,
-            onClick = { onVideoClick(video.blogUrl, video.postId) },
-            modifier = Modifier
-                .then(if (video.key == restoreKey || (restoreKey == null && isFirst))
-                    Modifier.focusRequester(target) else Modifier)
-                .onFocusChanged { if (it.isFocused) memory.onFocused(GRID, video.key) },
-        )
-    }
     val hasVideos = videos.itemCount > 0
+    val isEmpty = !hasVideos && live == null
+    val top = firstRowTop(blog)
+    var grid by remember { mutableStateOf<ShelvesView?>(null) }
+    // Read only while drawing: moving the header composes nothing.
+    val scrolled = remember { mutableFloatStateOf(0f) }
 
-    // Open on the videos, or on the one that was just watched. Only once: a
-    // changed filter leaves focus on the filter.
-    if (hasVideos || live != null) LaunchedEffect(Unit) {
-        if (memory.current == null || memory.pending != null) {
-            withFrameNanos { }
-            runCatching { target.requestFocus() }
+    when {
+        refresh is LoadState.Error -> ErrorState(title = "Не удалось загрузить видео", detail = refresh.error.userMessage(),
+            onRetry = { videos.retry() }, modifier = Modifier.padding(top = top).height(240.dp))
+        isEmpty && refresh !is LoadState.Loading -> EmptyState(
+            title = if (filters == BlogFilters()) "Пока нет видео" else "Видео не найдены",
+            detail = if (filters == BlogFilters()) "Здесь появятся видеопубликации автора."
+                else "Измените запрос или выберите другой тег.",
+            modifier = Modifier.padding(top = top).height(240.dp),
+        )
+        else -> {
+            val append = videos.loadState.append
+            val snapshot = videos.itemSnapshotList
+            val shelves = remember(snapshot, live, append) { shelves(listOfNotNull(live) + snapshot.items, append) }
+            VideoGrid(
+                shelves, with(LocalDensity.current) { top.roundToPx() }, filters,
+                onClick = { card ->
+                    if (card is ShelfCard.Video) onVideoClick(card.item.blogUrl, card.item.postId) else videos.retry()
+                },
+                // Reading a video near the end is what loads the next page.
+                onRow = { row -> if (hasVideos) videos[((row + 2) * COLUMNS).coerceAtMost(videos.itemCount - 1)] },
+                onExitUp = { searchFocus.requestFocusFromShelves(compose) },
+                onScroll = { scrolled.floatValue = it },
+                onGrid = { grid = it },
+            )
         }
     }
-    LaunchedEffect(filters) { if (memory.pending == null && memory.current != null) gridState.scrollToItem(0) }
 
-    PinFocusToStart(firstRowTop(blog)) {
-        LazyVerticalGrid(
-            state = gridState,
-            columns = GridCells.Fixed(COLUMNS),
-            horizontalArrangement = Arrangement.spacedBy(Spacing),
-            verticalArrangement = Arrangement.spacedBy(RowGap),
-            contentPadding = PaddingValues(horizontal = Overscan.Horizontal, vertical = Overscan.Vertical),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // The header scrolls with the videos, leaving the entire TV viewport
-            // available to the grid when navigating down with the remote.
-            wide("header") {
-                Column(verticalArrangement = Arrangement.spacedBy(FilterGap)) {
-                    BlogHeader(blog, blogUrl, isLive = stream != null)
-                    BlogFilterBar(filters, hasVideos && refresh is LoadState.Loading, onOpenPanel, onReset, searchFocus, tagsFocus)
-                }
-            }
-
-            if (refresh is LoadState.Error) wide("refresh_error") {
-                ErrorState(title = "Не удалось загрузить видео", detail = refresh.error.userMessage(),
-                    onRetry = { videos.retry() }, modifier = Modifier.height(240.dp))
-            } else if (!hasVideos && live == null) wide("empty") {
-                if (refresh is LoadState.Loading) Pulse { SkeletonCards(COLUMNS, VideoCardWidth, Spacing) }
-                else EmptyState(
-                    title = if (filters == BlogFilters()) "Пока нет видео" else "Видео не найдены",
-                    detail = if (filters == BlogFilters()) "Здесь появятся видеопубликации автора."
-                        else "Измените запрос или выберите другой тег.",
-                    modifier = Modifier.height(240.dp),
-                )
-            }
-            // First among the videos, and not part of a search through recordings.
-            if (live != null) item(key = live.key, contentType = "video") { card(live, true) }
-            items(
-                count = videos.itemCount,
-                key = { index -> videos.peek(index)?.postId ?: "placeholder_$index" },
-                contentType = { "video" },
-            ) { index ->
-                val video = videos[index]
-                if (video != null) card(video, index == 0 && live == null)
-            }
-            when (videos.loadState.append) {
-                is LoadState.Loading -> wide("append") { Pulse { SkeletonCards(COLUMNS, VideoCardWidth, Spacing) } }
-                is LoadState.Error -> wide("append_error") {
-                    ErrorState(detail = "Не удалось загрузить следующие публикации.",
-                        onRetry = { videos.retry() }, modifier = Modifier.height(240.dp))
-                }
-                else -> Unit
-            }
-        }
+    // The header leaves with the first row, so that the videos have the whole screen.
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { translationY = if (grid != null) -scrolled.floatValue else 0f }
+            .padding(horizontal = Overscan.Horizontal).padding(top = Overscan.Vertical)
+            // The videos are not part of Compose, and its focus search does not look into them.
+            .onPreviewKeyEvent {
+                it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && grid?.requestFocus() == true
+            },
+        verticalArrangement = Arrangement.spacedBy(FilterGap),
+    ) {
+        BlogHeader(blog, blogUrl, isLive = stream != null)
+        BlogFilterBar(filters, hasVideos && refresh is LoadState.Loading, onOpenPanel, onReset, searchFocus, tagsFocus)
     }
 }
 
-private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
+private fun shelves(videos: List<VideoItem>, append: LoadState): List<Shelf> {
+    val rows = videos.chunked(COLUMNS).mapIndexed { index, row ->
+        Shelf("row:$index", row.map { ShelfCard.Video(it, showAuthor = false) })
+    }
+    return when {
+        rows.isEmpty() || append is LoadState.Loading -> rows + loadingShelf("loading", COLUMNS)
+        append is LoadState.Error -> rows + Shelf(RETRY, listOf(ShelfCard.More("Повторить загрузку")))
+        else -> rows
+    }
+}
+
+/** [onGrid] receives the view for as long as it is shown. */
+@Composable
+private fun VideoGrid(
+    shelves: List<Shelf>,
+    firstRowTop: Int,
+    filters: BlogFilters,
+    onClick: (ShelfCard) -> Unit,
+    onRow: (Int) -> Unit,
+    onExitUp: () -> Unit,
+    onScroll: (Float) -> Unit,
+    onGrid: (ShelvesView?) -> Unit,
+) {
+    val memory = rememberFocusMemory()
+    var isOpened by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf<ShelvesView?>(null) }
+    AndroidView(
+        factory = { context -> ShelvesView(context, COLUMNS).also { view = it; onGrid(it) } },
+        update = { grid ->
+            grid.onExitUp = onExitUp
+            grid.onScroll = onScroll
+            grid.onClick = { _, card -> onClick(card) }
+            grid.onFocused = { shelf, card ->
+                memory.onFocused(GRID, card.key)
+                onRow(shelf.id.substringAfter(':').toIntOrNull() ?: 0)
+            }
+            grid.pinTop = firstRowTop
+            val opensNow = !isOpened && !shelves.first().isLoading
+            // Open on the videos, or on the one that was just watched. Only once: a
+            // changed filter leaves focus on the filter.
+            val returnTo = if (opensNow) memory.pending?.item else null
+            val row = returnTo?.let { key -> shelves.firstOrNull { shelf -> shelf.cards.any { it.key == key } } }
+            grid.submit(shelves, if (row != null) row.id to returnTo else null)
+            if (opensNow) {
+                isOpened = true
+                if (memory.current == null || memory.pending != null) grid.takeFocus()
+            }
+        },
+        onRelease = { view = null; onGrid(null) },
+        // A layer of its own: movement in the rows would redraw the header too.
+        modifier = Modifier.fillMaxSize().graphicsLayer(),
+    )
+    val shown = remember { filters }
+    LaunchedEffect(filters) { if (filters != shown) view?.rewind() }
+}

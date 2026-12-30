@@ -1,20 +1,11 @@
 package ru.ardcode.boostytv.feature.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Refresh
@@ -27,35 +18,33 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.tv.material3.MaterialTheme
-import ru.ardcode.boostytv.core.ui.component.AuthorAvatar
-import ru.ardcode.boostytv.core.ui.component.AuthorTile
-import ru.ardcode.boostytv.core.ui.component.Backdrop
 import ru.ardcode.boostytv.core.ui.component.BoostyBrand
 import ru.ardcode.boostytv.core.ui.component.EmptyState
 import ru.ardcode.boostytv.core.ui.component.ErrorState
-import ru.ardcode.boostytv.core.ui.component.FocusMemory
-import ru.ardcode.boostytv.core.ui.component.FocusRow
-import ru.ardcode.boostytv.core.ui.component.FocusedCardTop
-import ru.ardcode.boostytv.core.ui.component.MoreCard
 import ru.ardcode.boostytv.core.ui.component.PillButton
-import ru.ardcode.boostytv.core.ui.component.PinFocusToStart
 import ru.ardcode.boostytv.core.ui.component.SignOutDialog
-import ru.ardcode.boostytv.core.ui.component.SkeletonRow
-import ru.ardcode.boostytv.core.ui.component.VideoCard
-import ru.ardcode.boostytv.core.ui.component.VideoItem
 import ru.ardcode.boostytv.core.ui.component.rememberFocusMemory
+import ru.ardcode.boostytv.core.ui.shelf.Shelf
+import ru.ardcode.boostytv.core.ui.shelf.ShelfCard
+import ru.ardcode.boostytv.core.ui.shelf.requestFocusFromShelves
 import ru.ardcode.boostytv.core.ui.theme.Overscan
-
-private val HeroHeight = 236.dp
-private val BackdropWidth = 560.dp
 
 @Composable
 fun HomeScreen(
@@ -91,33 +80,44 @@ fun HomeLayout(
     onSignOut: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        when (state) {
-            is HomeUiState.Loading -> Column {
-                Spacer(Modifier.height(HeroHeight))
-                SkeletonRow()
-                Spacer(Modifier.height(24.dp))
-                SkeletonRow()
+    val topBar = remember { FocusRequester() }
+    val compose = LocalView.current
+    var page by remember { mutableStateOf<HomePageView?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        val shelves = remember(state) {
+            when (state) {
+                is HomeUiState.Loading -> LoadingShelves
+                is HomeUiState.Content -> state.shelves()
+                    .takeIf { !state.isComplete || state.sections.any { it is HomeSection.Videos } }
+                else -> null
             }
+        }
+        if (shelves != null) HomePage(shelves, onVideoClick, onBlogClick,
+            onExitUp = { topBar.requestFocusFromShelves(compose) }, onPage = { page = it })
+        else when (state) {
             is HomeUiState.Error -> ErrorState(detail = state.message, onRetry = onRefresh)
             is HomeUiState.NoSubscriptions -> EmptyState(
                 title = "Здесь будут ваши авторы",
                 detail = "Подпишитесь на авторов на boosty.to — их видео появятся на вашем ТВ.",
             )
-            is HomeUiState.Content -> if (state.sections.none { it is HomeSection.Videos } && state.isComplete) {
-                EmptyState(title = "Видео ещё впереди", detail = "Новые видеопубликации ваших авторов появятся здесь.")
-            } else {
-                HomeContent(state, onVideoClick, onBlogClick)
-            }
+            else -> EmptyState(title = "Видео ещё впереди", detail = "Новые видеопубликации ваших авторов появятся здесь.")
         }
-        TopBar(state, onRefresh, onSignOut)
+        TopBar(state, onRefresh, onSignOut, topBar, onDown = { page?.shelves?.requestFocus() == true })
     }
 }
 
 @Composable
-private fun TopBar(state: HomeUiState, onRefresh: () -> Unit, onSignOut: () -> Unit) {
+private fun TopBar(
+    state: HomeUiState,
+    onRefresh: () -> Unit,
+    onSignOut: () -> Unit,
+    focus: FocusRequester,
+    onDown: () -> Boolean,
+) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Overscan.Horizontal, vertical = Overscan.Vertical),
+        Modifier.fillMaxWidth().padding(horizontal = Overscan.Horizontal, vertical = Overscan.Vertical)
+            // The rows are not part of Compose, and its focus search does not look into them.
+            .onPreviewKeyEvent { it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown && onDown() },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         BoostyBrand(Modifier.weight(1f))
@@ -127,7 +127,7 @@ private fun TopBar(state: HomeUiState, onRefresh: () -> Unit, onSignOut: () -> U
                 RefreshState.Failed -> "Не удалось обновить"
                 else -> "Обновить"
             }
-            PillButton(label, onRefresh, icon = Icons.Default.Refresh)
+            PillButton(label, onRefresh, Modifier.focusRequester(focus), icon = Icons.Default.Refresh)
         }
         // Nothing else can take focus while loading, and "sign out" must not be
         // what a first, impatient press lands on.
@@ -137,129 +137,37 @@ private fun TopBar(state: HomeUiState, onRefresh: () -> Unit, onSignOut: () -> U
     }
 }
 
+/** The rows and the header above them. [onPage] receives the view for as long as it is shown. */
 @Composable
-private fun HomeContent(
-    state: HomeUiState.Content,
+private fun HomePage(
+    shelves: List<Shelf>,
     onVideoClick: (String, String) -> Unit,
     onBlogClick: (String) -> Unit,
+    onExitUp: () -> Unit,
+    onPage: (HomePageView?) -> Unit,
 ) {
     val memory = rememberFocusMemory()
-    // Read only inside the hero, so moving focus does not recompose the rows.
-    val focused = remember { mutableStateOf<VideoItem?>(null) }
-    val initial = remember(state.sections) { state.initialVideo(memory) }
-
-    Box(Modifier.fillMaxWidth().height(HeroHeight + 40.dp)) {
-        HeroBackdrop({ focused.value ?: initial }, Modifier.align(Alignment.TopEnd))
-        HeroText({ focused.value ?: initial },
-            Modifier.align(Alignment.TopStart).padding(start = Overscan.Horizontal, top = 88.dp)
-                .width(470.dp).height(HeroHeight - 88.dp - 22.dp))
-    }
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(HeroHeight))
-        Rows(state, memory, { focused.value = it }, onVideoClick, onBlogClick, Modifier.weight(1f))
-    }
-}
-
-/** The card the page opens on: the one to return to, else the first. */
-private fun HomeUiState.Content.initialVideo(memory: FocusMemory): VideoItem? {
-    val videos = sections.filterIsInstance<HomeSection.Videos>()
-    val key = memory.current
-    return videos.firstOrNull { it.id == key?.group }?.items?.firstOrNull { it.key == key?.item }
-        ?: videos.firstOrNull()?.items?.firstOrNull()
-}
-
-@Composable
-private fun HeroBackdrop(item: () -> VideoItem?, modifier: Modifier) {
-    Backdrop(item()?.imageUrl, BackdropWidth, modifier.width(BackdropWidth).height(HeroHeight + 40.dp))
-}
-
-@Composable
-private fun Rows(
-    state: HomeUiState.Content,
-    memory: FocusMemory,
-    onVideoFocused: (VideoItem) -> Unit,
-    onVideoClick: (String, String) -> Unit,
-    onBlogClick: (String) -> Unit,
-    modifier: Modifier,
-) {
-    val listState = rememberLazyListState()
-    // A row can appear above the saved position ("Продолжить просмотр" after the
-    // first video), so return to the row by name rather than by index.
-    val restoreTo = remember {
-        memory.pending?.let { key -> state.sections.indexOfFirst { it.id == key.group } } ?: -1
-    }
-    LaunchedEffect(Unit) { if (restoreTo >= 0) listState.scrollToItem(restoreTo) }
-    // The remembered card is gone, for example a finished video: start from the top.
-    val lost = remember {
-        memory.pending?.let { key ->
-            state.sections.none { section ->
-                section.id == key.group && when (section) {
-                    is HomeSection.Videos -> section.items.any { it.key == key.item } ||
-                        (section.author != null && key.item == MORE)
-                    is HomeSection.Authors -> section.items.any { it.blogUrl == key.item }
+    AndroidView(
+        factory = { context ->
+            HomePageView(context).apply {
+                onFocused = { shelf, card -> if (!shelf.isLoading) memory.onFocused(shelf.id, card.key) }
+                onPage(this)
+            }
+        },
+        update = { page ->
+            page.shelves.onExitUp = onExitUp
+            page.shelves.onClick = { shelf, card ->
+                when (card) {
+                    is ShelfCard.Video -> onVideoClick(card.item.blogUrl, card.item.postId)
+                    is ShelfCard.Author -> onBlogClick(card.blogUrl)
+                    is ShelfCard.More -> shelf.id.removePrefix(AUTHOR_SECTION).let(onBlogClick)
+                    is ShelfCard.Loading -> Unit
                 }
             }
-        } == true
-    }
-    if (lost) remember { memory.forget() }
-
-    // Broadcasts are found a moment after the page opens and go on top of it.
-    // Show them, unless the viewer is already on the way somewhere.
-    val hasLive = state.sections.firstOrNull()?.id == LIVE_SECTION
-    var hadLive by remember { mutableStateOf(hasLive) }
-    LaunchedEffect(hasLive) {
-        if (hasLive && !hadLive && !memory.hasMoved) {
-            memory.forget()
-            listState.scrollToItem(0)
-        }
-        hadLive = hasLive
-    }
-
-    PinFocusToStart(FocusedCardTop) {
-        LazyColumn(
-            state = listState, modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
-            // Room for the last row to reach the same place as the others.
-            contentPadding = PaddingValues(bottom = 112.dp),
-        ) {
-            items(state.sections, key = { it.id }, contentType = { it::class }) { section ->
-                val isFirst = section === state.sections.first()
-                when (section) {
-                    is HomeSection.Videos -> VideoSection(section, memory, isFirst, onVideoFocused, onVideoClick, onBlogClick)
-                    is HomeSection.Authors -> FocusRow(
-                        key = section.id, title = "Авторы", items = section.items, itemKey = { it.blogUrl },
-                        memory = memory, takesInitialFocus = isFirst, spacing = 14.dp,
-                    ) { author, tile ->
-                        AuthorTile(author.name, author.avatarUrl, { onBlogClick(author.blogUrl) }, tile, author.isLive)
-                    }
-                }
-            }
-            if (!state.isComplete) item(key = "loading") { SkeletonRow() }
-        }
-    }
-}
-
-private const val MORE = "more"
-
-@Composable
-private fun VideoSection(
-    section: HomeSection.Videos,
-    memory: FocusMemory,
-    takesInitialFocus: Boolean,
-    onVideoFocused: (VideoItem) -> Unit,
-    onVideoClick: (String, String) -> Unit,
-    onBlogClick: (String) -> Unit,
-) {
-    val author = section.author
-    // Null stands for the closing "all videos" tile.
-    val tiles: List<VideoItem?> = remember(section) { if (author != null) section.items + null else section.items }
-    FocusRow(
-        key = section.id, title = section.title, items = tiles, itemKey = { it?.key ?: MORE },
-        memory = memory, takesInitialFocus = takesInitialFocus,
-        onFocused = { if (it != null) onVideoFocused(it) },
-        leading = author?.let { { AuthorAvatar(it.name, it.avatarUrl, size = 26.dp) } },
-    ) { item, tile ->
-        if (item != null) VideoCard(item, { onVideoClick(item.blogUrl, item.postId) }, tile, showAuthor = author == null)
-        else if (author != null) MoreCard("Все видео", { onBlogClick(author.blogUrl) }, tile)
-    }
+            page.show(shelves, memory)
+        },
+        onRelease = { onPage(null) },
+        // A layer of its own: movement in the rows would redraw the buttons above them too.
+        modifier = Modifier.fillMaxSize().graphicsLayer(),
+    )
 }

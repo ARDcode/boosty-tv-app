@@ -1,4 +1,19 @@
-# Compiled ahead of time at install, so the first launch and the first scroll
-# do not run through the interpreter. Libraries bring their own profiles.
+# Compiled ahead of time instead of running through the interpreter, which is
+# many times slower and very noticeable on the processor of a TV. The profiles
+# that libraries bring cover little more than their startup.
 HSPLru/ardcode/boostytv/**->**(**)**
 Lru/ardcode/boostytv/**;
+HSPLandroidx/activity/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLandroidx/compose/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/navigation/**->**(**)**
+HSPLandroidx/paging/**->**(**)**
+HSPLandroidx/tv/**->**(**)**
+HSPLcoil/**->**(**)**
+HSPLkotlin/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLretrofit2/**->**(**)**

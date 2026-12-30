@@ -1,7 +1,10 @@
 package ru.ardcode.boostytv
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,12 +24,32 @@ import ru.ardcode.boostytv.navigation.BoostyNavHost
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private val frames by lazy { FrameWatch(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fillDisplay()
+        frames.start()
         setContent {
             AppWindow { BoostyNavHost() }
         }
+    }
+
+    override fun onDestroy() {
+        frames.stop()
+        super.onDestroy()
+    }
+
+    /**
+     * A held key repeats twenty times a second whether or not the screen keeps
+     * up. Late repeats are dropped: queued up, they would go on moving the
+     * focus long after the key was released.
+     */
+    @SuppressLint("RestrictedApi") // A mistake of the library: the method is Activity's own.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isLate = SystemClock.uptimeMillis() - event.eventTime > LATE_REPEAT_MS
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && isLate) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -48,6 +71,8 @@ class MainActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
     }
+
+    private companion object { const val LATE_REPEAT_MS = 60L }
 }
 
 /**

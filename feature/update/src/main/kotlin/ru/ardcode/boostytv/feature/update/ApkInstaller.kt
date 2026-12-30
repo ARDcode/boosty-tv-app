@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.zip.ZipFile
 import javax.inject.Inject
 
 enum class InstallResult { Installed, Cancelled, NotAllowed, NoSpace, Incompatible, Failed }
@@ -35,12 +36,20 @@ class ApkInstaller @Inject constructor(@ApplicationContext private val context: 
 
     /** On success the system replaces and stops the app, so usually nothing is returned. */
     suspend fun install(apk: File): InstallResult {
+        val profile = withContext(Dispatchers.IO) { compileProfile(apk, Build.VERSION.SDK_INT) }
+        val status = install(apk, profile)
+        // The profile only makes the app faster. A system that does not accept it gets the APK alone.
+        return (if (profile != null && status == PackageInstaller.STATUS_FAILURE_INVALID) install(apk, null) else status)
+            .toInstallResult()
+    }
+
+    private suspend fun install(apk: File, profile: ByteArray?): Int {
         val installer = context.packageManager.packageInstaller
         // Leftovers of attempts the viewer abandoned keep their copy of the file.
         withContext(Dispatchers.IO) {
             installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         }
-        val result = CompletableDeferred<InstallResult>()
+        val result = CompletableDeferred<Int>()
         val action = "${context.packageName}.UPDATE_STATUS"
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -50,12 +59,12 @@ class ApkInstaller @Inject constructor(@ApplicationContext private val context: 
                         try {
                             context.startActivity(requireNotNull(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (_: ActivityNotFoundException) {
-                            result.complete(InstallResult.NotAllowed)
+                            result.complete(PackageInstaller.STATUS_FAILURE_BLOCKED)
                         } catch (_: IllegalArgumentException) {
-                            result.complete(InstallResult.Failed)
+                            result.complete(PackageInstaller.STATUS_FAILURE)
                         }
                     }
-                    else -> result.complete(status.toInstallResult())
+                    else -> result.complete(status)
                 }
             }
         }
@@ -65,12 +74,17 @@ class ApkInstaller @Inject constructor(@ApplicationContext private val context: 
             withContext(Dispatchers.IO) {
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(context.packageName)
-                    setSize(apk.length())
+                    setSize(apk.length() + (profile?.size ?: 0))
                 }
                 sessionId = installer.createSession(params)
                 installer.openSession(sessionId).use { session ->
                     session.openWrite("update.apk", 0, apk.length()).use { output ->
                         apk.inputStream().use { it.copyTo(output) }
+                        session.fsync(output)
+                    }
+                    // Belongs to the APK by its name.
+                    if (profile != null) session.openWrite("update.dm", 0, profile.size.toLong()).use { output ->
+                        output.write(profile)
                         session.fsync(output)
                     }
                     // The installer fills in the outcome, so the intent has to stay mutable.
@@ -82,9 +96,9 @@ class ApkInstaller @Inject constructor(@ApplicationContext private val context: 
             }
             return result.await()
         } catch (_: IOException) {
-            return InstallResult.NoSpace
+            return PackageInstaller.STATUS_FAILURE_STORAGE
         } catch (_: SecurityException) {
-            return InstallResult.NotAllowed
+            return PackageInstaller.STATUS_FAILURE_BLOCKED
         } finally {
             context.unregisterReceiver(receiver)
             if (!result.isCompleted && sessionId >= 0) runCatching { installer.abandonSession(sessionId) }
@@ -101,3 +115,23 @@ class ApkInstaller @Inject constructor(@ApplicationContext private val context: 
         else -> InstallResult.Failed
     }
 }
+
+/**
+ * The list of code that Android should compile while installing [apk], or null.
+ *
+ * Without it an app installed from a file runs through the interpreter, which
+ * is several times slower. Android takes the list only next to the APK, and
+ * each generation has a format of its own; the release build puts all of them
+ * into the APK as assets/compile/api<first version>.dm.
+ */
+internal fun compileProfile(apk: File, sdk: Int): ByteArray? = runCatching {
+    ZipFile(apk).use { zip ->
+        zip.entries().asSequence()
+            .mapNotNull { entry -> PROFILE_NAME.matchEntire(entry.name)?.let { it.groupValues[1].toInt() to entry } }
+            .filter { (from) -> from <= sdk }
+            .maxByOrNull { (from) -> from }
+            ?.let { (_, entry) -> zip.getInputStream(entry).use { it.readBytes() } }
+    }
+}.getOrNull()
+
+private val PROFILE_NAME = Regex("""assets/compile/api(\d{2})\.dm""")

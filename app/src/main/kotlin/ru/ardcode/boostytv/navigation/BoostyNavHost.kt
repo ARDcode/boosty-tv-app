@@ -23,6 +23,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ru.ardcode.boostytv.core.model.AuthState
+import ru.ardcode.boostytv.core.ui.Motion
 import ru.ardcode.boostytv.core.ui.component.LoadingState
 import ru.ardcode.boostytv.feature.blog.BlogScreen
 import ru.ardcode.boostytv.feature.home.HomeScreen
@@ -83,7 +84,7 @@ fun BoostyNavHost(
         startDestination = if (authState is AuthState.SignedIn) Routes.HOME else Routes.AUTH,
         // The default 700 ms cross-fade draws two full screens at once and
         // leaves the page visible behind the first frames of a video.
-        enterTransition = { fadeIn(tween(120)) },
+        enterTransition = { if (Motion.isReduced) EnterTransition.None else fadeIn(tween(120)) },
         exitTransition = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
         popExitTransition = { ExitTransition.None },

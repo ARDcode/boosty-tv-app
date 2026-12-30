@@ -60,6 +60,17 @@ jobs:
       - name: Build release APK
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
+      # An app installed from a file is not compiled, unless its installer passes
+      # a profile along. The in-app update does, and takes it from the APK.
+      - name: Add compile profiles for the in-app update
+        run: |
+          release=app/build/outputs/apk/release
+          profiles="$RUNNER_TEMP/profiles"
+          mkdir -p "$profiles/assets/compile"
+          jq -er '.baselineProfiles[] | "\(.minApi) \(.baselineProfiles[0])"' "$release/output-metadata.json" |
+            while read -r api file; do cp "$release/$file" "$profiles/assets/compile/api$api.dm"; done
+          (cd "$profiles" && zip -X "$GITHUB_WORKSPACE/$release/app-release-unsigned.apk" assets/compile/*.dm)
+
       - name: Sign and verify release APK
         id: apk
         env:

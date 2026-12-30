@@ -1,5 +1,7 @@
 package ru.ardcode.boostytv.navigation
 
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -8,14 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.view.children
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -35,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.ardcode.boostytv.core.ui.component.VideoItem
+import ru.ardcode.boostytv.core.ui.shelf.HeroView
 import ru.ardcode.boostytv.core.ui.theme.BoostyTvTheme
 import ru.ardcode.boostytv.feature.home.AuthorItem
 import ru.ardcode.boostytv.feature.home.HomeLayout
@@ -45,6 +42,7 @@ import ru.ardcode.boostytv.feature.home.HomeUiState
 @RunWith(AndroidJUnit4::class)
 class HomeRowFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val card = FocusedCard(compose)
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     private var opened: Pair<String, String>? = null
     private var state by mutableStateOf<HomeUiState?>(null)
@@ -59,9 +57,10 @@ class HomeRowFocusTest {
         press { pressDPadUp() }
         // Coming back vertically starts the row over, even after scrolling it.
         focused("Видео 0.0")
+        press { pressDPadRight() }
+        focused("Видео 0.1")
         press { pressDPadUp() }
-        press { pressDPadUp() }
-        compose.onNodeWithText("Обновить").assertExists()
+        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Обновить").assertIsFocused() }.isSuccess }
         press { pressDPadDown() }
         focused("Видео 0.0")
     }
@@ -72,13 +71,13 @@ class HomeRowFocusTest {
         repeat(6) { press { pressDPadDown() } }
         repeat(4) { press { pressDPadRight() } }
         focused("Видео 6.4")
-        val before = card("Видео 6.4").getBoundsInRoot()
+        val before = card.place()
         press { pressDPadCenter() }
         compose.waitUntil(5_000) { opened == "blog6" to "6.4" }
         compose.onNodeWithTag("player").assertExists()
         device.pressBack()
         focused("Видео 6.4")
-        assertEquals("The card is where it was", before, card("Видео 6.4").getBoundsInRoot())
+        assertEquals("The card is where it was", before, card.place())
     }
 
     @Test fun returningFromAnAuthorKeepsTheLinkFocused() {
@@ -92,6 +91,7 @@ class HomeRowFocusTest {
         compose.waitUntil(5_000) { opened == "blog0" to "" }
         device.pressBack()
         focused("Все видео")
+        assertEquals("The header is not empty", "Видео 0.0", described())
     }
 
     @Test fun aBroadcastFoundLaterTakesFocusOnlyFromAnUntouchedPage() {
@@ -106,10 +106,10 @@ class HomeRowFocusTest {
         press { pressDPadDown() }
         press { pressDPadDown() }
         press { pressDPadRight() }
-        val chosen = compose.onAllNodes(isFocused()).fetchSemanticsNodes().single().config[SemanticsProperties.Text]
+        val chosen = requireNotNull(card.label())
         state = HomeUiState.Content(listOf(live) + fixture.sections)
         compose.waitForIdle()
-        focused(chosen.first().text)
+        focused(chosen.substringBefore(","))
     }
 
     @Test fun playerCoversTheWholeDisplay() {
@@ -143,20 +143,13 @@ class HomeRowFocusTest {
         compose.waitForIdle()
     }
 
-    private fun focused(text: String) {
-        try {
-            compose.waitUntil(5_000) { runCatching { card(text).assertIsFocused() }.isSuccess }
-        } catch (e: ComposeTimeoutException) {
-            val actual = compose.onAllNodes(isFocused()).fetchSemanticsNodes()
-                .map { node -> node.config.getOrNull(SemanticsProperties.Text) }
-            throw AssertionError("Expected focus on $text, it is on $actual", e)
-        }
-        compose.waitForIdle()
-        card(text).assertIsFocused().assertIsDisplayed()
-    }
+    private fun focused(text: String) = card.assertIs(text)
 
-    /** The page also names the focused video in its header, which is not a target. */
-    private fun card(text: String) = compose.onNode(hasText(text) and hasClickAction())
+    /** The video that the header is about. */
+    private fun described(): String? = compose.runOnUiThread {
+        fun find(view: View): HeroView? = view as? HeroView ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        find(compose.activity.window.decorView)?.item?.title
+    }
 
     private fun screen(open: (Pair<String, String>) -> String = { Routes.player(it.first, it.second) }) {
         compose.setContent { BoostyTvTheme { TestHome(open) } }

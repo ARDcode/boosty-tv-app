@@ -48,6 +48,7 @@ sealed interface HomeUiState {
 }
 
 internal const val LIVE_SECTION = "live"
+internal const val AUTHOR_SECTION = "author:"
 
 internal fun homeSections(
     feed: HomeFeed,
@@ -75,7 +76,7 @@ internal fun homeSections(
     if (feed.authors.size > 1) add(HomeSection.Authors(feed.authors.map { it.item() }.sortedByDescending { it.isLive }))
     feed.rows.forEach { row ->
         val author = row.blog.item()
-        add(HomeSection.Videos("author:${row.blog.url}", author.name, row.posts.items(), author))
+        add(HomeSection.Videos(AUTHOR_SECTION + row.blog.url, author.name, row.posts.items(), author))
     }
 }
 
